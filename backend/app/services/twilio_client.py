@@ -94,32 +94,60 @@ async def search_available_numbers(
     ]
 
 
-async def buy_number(*, phone_e164: str, label: str) -> str:
-    """Purchase a number and point its webhooks at this app in one call.
+async def buy_number(*, phone_e164: str, label: str) -> tuple[str, bool]:
+    """Attach a number to this app and point its webhooks here in one call.
 
     Setting VoiceUrl/SmsUrl here is the whole reason this exists -- otherwise
     every new number needs someone to paste two URLs into the Twilio console,
     and a number with unset webhooks fails silently on the first real call.
+
+    Some numbers are already ours before this is ever called -- a trial
+    account's free number, or one bought outside this app -- and Twilio's
+    purchase endpoint rejects buying a number you already own. So this checks
+    first: already-owned numbers get their webhooks updated in place instead.
+    Returns (provider_number_id, already_owned) -- the caller needs to know
+    which, so a failed DB insert afterward only releases numbers this call
+    actually purchased, not ones that were pre-existing.
     """
     sid, token = _creds()
     base = get_settings().public_base_url.rstrip("/")
+    webhook_fields = {
+        "FriendlyName": label[:64],
+        "VoiceUrl": f"{base}/webhooks/twilio/voice",
+        "VoiceMethod": "POST",
+        "SmsUrl": f"{base}/webhooks/twilio/sms",
+        "SmsMethod": "POST",
+    }
 
     async with httpx.AsyncClient(timeout=20) as client:
-        resp = await client.post(
+        lookup = await client.get(
             f"{_API}/Accounts/{sid}/IncomingPhoneNumbers.json",
             auth=(sid, token),
-            data={
-                "PhoneNumber": phone_e164,
-                "FriendlyName": label[:64],
-                "VoiceUrl": f"{base}/webhooks/twilio/voice",
-                "VoiceMethod": "POST",
-                "SmsUrl": f"{base}/webhooks/twilio/sms",
-                "SmsMethod": "POST",
-            },
+            params={"PhoneNumber": phone_e164},
         )
+        if lookup.status_code >= 300:
+            raise TwilioError(_message(lookup))
+        owned = lookup.json().get("incoming_phone_numbers", [])
+
+        if owned:
+            number_sid = owned[0]["sid"]
+            resp = await client.post(
+                f"{_API}/Accounts/{sid}/IncomingPhoneNumbers/{number_sid}.json",
+                auth=(sid, token),
+                data=webhook_fields,
+            )
+            already_owned = True
+        else:
+            resp = await client.post(
+                f"{_API}/Accounts/{sid}/IncomingPhoneNumbers.json",
+                auth=(sid, token),
+                data={"PhoneNumber": phone_e164, **webhook_fields},
+            )
+            already_owned = False
+
     if resp.status_code >= 300:
         raise TwilioError(_message(resp))
-    return resp.json()["sid"]
+    return resp.json()["sid"], already_owned
 
 
 async def release_number(provider_number_id: str) -> None:

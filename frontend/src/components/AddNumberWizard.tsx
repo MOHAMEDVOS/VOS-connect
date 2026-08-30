@@ -25,6 +25,9 @@ export default function AddNumberWizard({
   const [areaCode, setAreaCode] = useState("");
   const [results, setResults] = useState<AvailableNumber[] | null>(null);
   const [picked, setPicked] = useState<AvailableNumber | null>(null);
+  const [manualEntry, setManualEntry] = useState(false);
+  const [manualPhone, setManualPhone] = useState("");
+  const [alreadyOwned, setAlreadyOwned] = useState(false);
 
   const [destination, setDestination] = useState("");
   const [name, setName] = useState("");
@@ -123,7 +126,7 @@ export default function AddNumberWizard({
             </>
           )}
 
-          {step === 2 && (
+          {step === 2 && !manualEntry && (
             <>
               <div className="flex gap-2">
                 <input
@@ -156,7 +159,10 @@ export default function AddNumberWizard({
                   {results.map((n) => (
                     <li key={n.phone_e164}>
                       <button
-                        onClick={() => setPicked(n)}
+                        onClick={() => {
+                          setPicked(n);
+                          setAlreadyOwned(false);
+                        }}
                         className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-sm transition-colors hover:bg-[var(--hover-overlay)] ${
                           picked?.phone_e164 === n.phone_e164 ? "bg-accent-muted" : ""
                         }`}
@@ -170,6 +176,56 @@ export default function AddNumberWizard({
                   ))}
                 </ul>
               )}
+
+              <button
+                onClick={() => {
+                  setManualEntry(true);
+                  setPicked(null);
+                }}
+                className="mt-4 text-xs font-medium text-accent hover:underline"
+              >
+                Already own this number? Add it directly instead.
+              </button>
+            </>
+          )}
+
+          {step === 2 && manualEntry && (
+            <>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-sm font-medium">Phone number you already own</span>
+                <input
+                  value={manualPhone}
+                  onChange={(e) => setManualPhone(e.target.value)}
+                  placeholder="e.g. (762) 999-6535"
+                  className={input}
+                />
+                <span className="text-xs text-t-muted">
+                  For a number Twilio already gave you — a trial account's free number,
+                  or one bought outside this app. We'll point its webhooks here instead
+                  of buying it again.
+                </span>
+              </label>
+
+              <button
+                onClick={() => {
+                  const trimmed = manualPhone.trim();
+                  if (trimmed) {
+                    setPicked({ phone_e164: trimmed, friendly: null, locality: null, region: null });
+                    setAlreadyOwned(true);
+                  }
+                  setManualEntry(false);
+                }}
+                disabled={!manualPhone.trim()}
+                className="mt-4 bg-accent text-[var(--t-on-primary)] shadow-[var(--shadow-accent)] hover:bg-[var(--accent-hover)] rounded-md px-4 py-2 text-[10px] font-medium disabled:opacity-40"
+              >
+                Use this number
+              </button>
+              <button
+                onClick={() => setManualEntry(false)}
+                className="ml-2 rounded-md px-4 py-2 text-[10px] font-medium text-t-secondary hover:bg-[var(--hover-overlay)]"
+              >
+                Back to search
+              </button>
             </>
           )}
 
@@ -244,8 +300,9 @@ export default function AddNumberWizard({
               </label>
 
               <p className="rounded-lg bg-[var(--semantic-warning-bg)] px-3 py-2 text-[11px] text-[var(--semantic-warning)]">
-                Buying charges your Twilio account — about $1.15/month plus usage.
-                Webhooks are configured automatically.
+                {alreadyOwned
+                  ? "This number is already in your Twilio account, so nothing new is purchased — we're just pointing its webhooks here."
+                  : "Buying charges your Twilio account — about $1.15/month plus usage. Webhooks are configured automatically."}
               </p>
             </div>
           )}
@@ -272,7 +329,9 @@ export default function AddNumberWizard({
               disabled={busy || !destination.trim()}
               className="bg-accent text-[var(--t-on-primary)] shadow-[var(--shadow-accent)] hover:bg-[var(--accent-hover)] rounded-md px-4 py-2 text-[10px] font-medium disabled:opacity-40"
             >
-              {busy ? "Buying…" : `Buy ${picked ? fmtPhone(picked.phone_e164) : ""}`}
+              {busy
+                ? alreadyOwned ? "Adding…" : "Buying…"
+                : `${alreadyOwned ? "Add" : "Buy"} ${picked ? fmtPhone(picked.phone_e164) : ""}`}
             </button>
           )}
         </div>

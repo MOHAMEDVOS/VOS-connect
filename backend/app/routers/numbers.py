@@ -84,7 +84,9 @@ async def purchase(
 
     label = payload.name or f"{campaign['name']} tracking"
     try:
-        provider_number_id = await twilio_client.buy_number(phone_e164=phone, label=label)
+        provider_number_id, already_owned = await twilio_client.buy_number(
+            phone_e164=phone, label=label
+        )
     except twilio_client.TwilioNotConfigured as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     except twilio_client.TwilioError as exc:
@@ -107,7 +109,11 @@ async def purchase(
                 payload.record_calls, payload.forward_sms,
             )
     except Exception:
-        await twilio_client.release_number(provider_number_id)
+        # Only give the number back if this call actually bought it -- a
+        # pre-existing number (trial free number, one bought outside this
+        # app) should stay in the account even if the local insert fails.
+        if not already_owned:
+            await twilio_client.release_number(provider_number_id)
         raise
 
     return ok(dict(row) | {"id": str(row["id"])})
