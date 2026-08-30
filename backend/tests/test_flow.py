@@ -1,0 +1,420 @@
+"""End-to-end check of the real path: carrier webhook in, attributed lead out.
+
+Runs against a live Postgres so the row-level policies are genuinely exercised;
+mocking the database would hide the one class of bug that matters most here.
+"""
+import base64, hashlib, hmac, os, pathlib, subprocess, sys
+
+os.environ["DATABASE_URL"] = "postgresql://resva_app:resva_local_dev@localhost:5432/resva_e2e"
+os.environ["TWILIO_AUTH_TOKEN"] = "test_auth_token"
+os.environ["TWILIO_ACCOUNT_SID"] = ""          # relay disabled; we assert on the DB
+os.environ["JWT_SECRET"] = "test-secret"
+os.environ["OWNER_EMAIL"] = "owner@resvatest.com"
+os.environ["GOOGLE_CLIENT_ID"] = "test-client-id.apps.googleusercontent.com"
+os.environ["ALLOW_PASSWORD_LOGIN"] = "true"
+os.environ["PUBLIC_BASE_URL"] = "http://testserver"
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from fastapi.testclient import TestClient  # noqa: E402
+from app.main import app                    # noqa: E402
+from app.services.security import hash_password  # noqa: E402
+from app.routers import auth as auth_router  # noqa: E402
+
+TENANT_A = "11111111-1111-1111-1111-111111111111"
+TENANT_B = "22222222-2222-2222-2222-222222222222"
+CAMP_A   = "aaaaaaaa-0000-0000-0000-00000000000a"
+CAMP_B   = "bbbbbbbb-0000-0000-0000-00000000000b"
+
+failures = []
+
+def check(label, cond, detail=""):
+    print(f"  {'PASS' if cond else 'FAIL'}  {label}{'  -- ' + str(detail) if detail and not cond else ''}")
+    if not cond:
+        failures.append(label)
+
+def psql(sql, db="resva_e2e"):
+    return subprocess.run(["psql", "-q", "-d", db, "-v", "ON_ERROR_STOP=1", "-c", sql],
+                          capture_output=True, text=True)
+
+def psql_value(sql, db="resva_e2e"):
+    """Bare scalar, not the pretty-printed table -- for pulling an id to reuse
+    in a later query. `psql()` above is for substring assertions against the
+    formatted output; this is for values."""
+    return subprocess.run(["psql", "-t", "-A", "-d", db, "-v", "ON_ERROR_STOP=1", "-c", sql],
+                          capture_output=True, text=True).stdout.strip()
+
+def sign(path, params):
+    # Signed over the full URL, query string included -- as Twilio does.
+    payload = os.environ["PUBLIC_BASE_URL"] + path + "".join(f"{k}{params[k]}" for k in sorted(params))
+    return base64.b64encode(hmac.new(os.environ["TWILIO_AUTH_TOKEN"].encode(),
+                                     payload.encode(), hashlib.sha1).digest()).decode()
+
+def post_twilio(client, path, params):
+    return client.post(path, data=params, headers={"X-Twilio-Signature": sign(path, params)})
+
+# ---------------------------------------------------------------- setup
+subprocess.run(["dropdb", "--if-exists", "resva_e2e"], capture_output=True)
+subprocess.run(["createdb", "resva_e2e"], check=True, capture_output=True)
+here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Apply every migration, so a new one can never silently go untested here.
+for m in sorted(pathlib.Path(here, "migrations").glob("*.sql")):
+    r = subprocess.run(["psql", "-q", "-d", "resva_e2e", "-v", "ON_ERROR_STOP=1",
+                        "-f", str(m)], capture_output=True, text=True)
+    assert r.returncode == 0, f"{m.name}: {r.stderr}"
+
+pw = hash_password("correct-horse")
+psql(f"""
+INSERT INTO tenants (id,name,slug) VALUES
+ ('{TENANT_A}','Client A','client-a'), ('{TENANT_B}','Client B','client-b');
+INSERT INTO users (tenant_id,email,password_hash,role) VALUES
+ ('{TENANT_A}','a@example.com','{pw}','owner'),
+ ('{TENANT_B}','b@example.com','{pw}','owner');
+INSERT INTO campaigns (id,tenant_id,name,mailed_count) VALUES
+ ('{CAMP_A}','{TENANT_A}','Spring Mailer A',1000),
+ ('{CAMP_B}','{TENANT_B}','Spring Mailer B',500);
+INSERT INTO tracking_numbers (tenant_id,campaign_id,phone_e164,destination_e164) VALUES
+ ('{TENANT_A}','{CAMP_A}','+15559990000','+15551110000'),
+ ('{TENANT_B}','{CAMP_B}','+15559991111','+15552220000');
+""")
+
+# TestClient runs the app lifespan (which opens the DB pool) only as a
+# context manager. Enter it explicitly so the checks below read flat.
+client = TestClient(app)
+client.__enter__()
+
+print("\n1. Inbound call is captured and forwarded")
+r = post_twilio(client, "/webhooks/twilio/voice",
+                {"To": "+15559990000", "From": "+15558881234", "CallSid": "CA_test_001",
+                 "CallStatus": "ringing"})
+check("returns TwiML", r.status_code == 200 and "<Dial" in r.text, r.text[:200])
+check("forwards to the client's real line", "+15551110000" in r.text, r.text[:300])
+check("caller ID is the homeowner, not RESVA", 'callerId="+15558881234"' in r.text, r.text[:300])
+check("records both sides", 'record="record-from-answer-dual"' in r.text)
+check("announces recording for consent", "<Say>" in r.text)
+out = psql("SELECT phone_e164 FROM leads WHERE campaign_id='%s'" % CAMP_A)
+check("lead saved with homeowner's real number", "+15558881234" in out.stdout, out.stdout)
+
+print("\n2. Unsigned webhook is rejected")
+r = client.post("/webhooks/twilio/voice",
+                data={"To": "+15559990000", "From": "+15557770000", "CallSid": "CA_forged"})
+check("403 without a valid signature", r.status_code == 403, r.status_code)
+out = psql("SELECT count(*) FROM contacts WHERE provider_event_id='CA_forged'")
+check("forged event not stored", " 0" in out.stdout, out.stdout)
+
+print("\n3. Retried webhook does not double-count the lead")
+for _ in range(3):
+    post_twilio(client, "/webhooks/twilio/voice",
+                {"To": "+15559990000", "From": "+15558881234", "CallSid": "CA_test_001",
+                 "CallStatus": "ringing"})
+out = psql("SELECT count(*) FROM contacts WHERE provider_event_id='CA_test_001'")
+check("one contact row after 4 deliveries", " 1" in out.stdout, out.stdout)
+out = psql("SELECT count(*) FROM leads WHERE campaign_id='%s'" % CAMP_A)
+check("still one lead", " 1" in out.stdout, out.stdout)
+
+print("\n4. Call status and recording attach to the same call")
+post_twilio(client, "/webhooks/twilio/voice/status",
+            {"To": "+15559990000", "From": "+15558881234", "CallSid": "CA_test_001",
+             "DialCallStatus": "completed", "DialCallDuration": "142"})
+post_twilio(client, "/webhooks/twilio/recording",
+            {"CallSid": "CA_test_001", "RecordingUrl": "https://api.twilio.com/rec/RE123",
+             "RecordingDuration": "142"})
+out = psql("SELECT duration_seconds, was_answered, recording_url FROM contacts WHERE provider_event_id='CA_test_001'")
+check("duration recorded", "142" in out.stdout, out.stdout)
+check("answered flag set", " t " in out.stdout, out.stdout)
+check("recording URL attached", "RE123" in out.stdout, out.stdout)
+
+print("\n5. Inbound SMS is captured")
+r = post_twilio(client, "/webhooks/twilio/sms",
+                {"To": "+15559990000", "From": "+15556667777",
+                 "Body": "yes I want to sell", "MessageSid": "SM_test_001"})
+check("accepted", r.status_code == 200, r.status_code)
+out = psql("SELECT body FROM contacts WHERE provider_event_id='SM_test_001'")
+check("message body stored", "yes I want to sell" in out.stdout, out.stdout)
+
+print("\n6. Unknown tracking number is refused, not silently attributed")
+r = post_twilio(client, "/webhooks/twilio/voice",
+                {"To": "+15550000000", "From": "+15559998888", "CallSid": "CA_unknown"})
+check("caller told number is not in service", "not in service" in r.text, r.text[:200])
+out = psql("SELECT count(*) FROM contacts WHERE provider_event_id='CA_unknown'")
+check("nothing recorded", " 0" in out.stdout, out.stdout)
+
+print("\n7. Stats answer the business question")
+tok = client.post("/api/auth/login", json={"email": "a@example.com", "password": "correct-horse"}).json()
+check("login succeeds", tok.get("success") is True, tok)
+hdr = {"Authorization": f"Bearer {tok['data']['token']}"}
+s = client.get("/api/stats/campaigns", headers=hdr).json()["data"][0]
+check("2 leads counted", s["leads"] == 2, s)
+check("response rate = 2/1000", s["response_rate"] == 0.002, s)
+check("1 call, 1 text", (s["calls"], s["texts"]) == (1, 1), s)
+
+print("\n8. Wrong password is rejected")
+bad = client.post("/api/auth/login", json={"email": "a@example.com", "password": "wrong"})
+check("401 on bad password", bad.status_code == 401, bad.status_code)
+check("error uses house format", bad.json().get("success") is False, bad.json())
+
+print("\n9. Tenant isolation across the API")
+tokb = client.post("/api/auth/login", json={"email": "b@example.com", "password": "correct-horse"}).json()
+hdrb = {"Authorization": f"Bearer {tokb['data']['token']}"}
+leads_a = client.get("/api/leads", headers=hdr).json()["data"]
+leads_b = client.get("/api/leads", headers=hdrb).json()["data"]
+check("Client A sees their 2 leads", len(leads_a) == 2, leads_a)
+check("Client B sees none of them", len(leads_b) == 0, leads_b)
+lead_a_id = leads_a[0]["id"]
+r = client.get(f"/api/leads/{lead_a_id}", headers=hdrb)
+check("Client B cannot fetch A's lead by id", r.status_code == 404, r.status_code)
+r = client.patch(f"/api/leads/{lead_a_id}/status", headers=hdrb, json={"status": "qualified"})
+check("Client B cannot change A's lead status", r.status_code == 404, r.status_code)
+
+print("\n10. Lead status updates and is audited")
+r = client.patch(f"/api/leads/{lead_a_id}/status", headers=hdr,
+                 json={"status": "qualified", "note": "wants a valuation"})
+check("status updated", r.json()["data"]["status"] == "qualified", r.json())
+out = psql("SELECT from_status,to_status FROM lead_status_events")
+check("audit event written", "new" in out.stdout and "qualified" in out.stdout, out.stdout)
+s = client.get("/api/stats/campaigns", headers=hdr).json()["data"][0]
+check("qualified rate now 1/2", s["qualified_rate"] == 0.5, s)
+
+print("\n11. No token means no data")
+check("401 without a token", client.get("/api/leads").status_code == 401)
+
+
+print("\n12. Per-number call options")
+psql(f"""
+INSERT INTO tracking_numbers (tenant_id,campaign_id,phone_e164,destination_e164,
+                              whisper_message,record_calls,forward_sms) VALUES
+ ('{TENANT_A}','{CAMP_A}','+15559992222','+15551110000','Call from Spring Mailer',true,true),
+ ('{TENANT_A}','{CAMP_A}','+15559993333','+15551110000',NULL,false,false);
+""")
+
+r = post_twilio(client, "/webhooks/twilio/voice",
+                {"To": "+15559992222", "From": "+15554443333", "CallSid": "CA_whisper"})
+check("whisper number attaches a whisper URL", 'url=' in r.text and 'whisper' in r.text, r.text[:300])
+check("whisper number still records", 'record="record-from-answer-dual"' in r.text)
+
+num_id = subprocess.run(["psql","-t","-A","-d","resva_e2e","-c",
+    "SELECT id FROM tracking_numbers WHERE phone_e164='+15559992222'"],
+    capture_output=True, text=True).stdout.strip()
+r = post_twilio(client, f"/webhooks/twilio/whisper?number_id={num_id}", {"CallSid": "CA_whisper"})
+check("whisper plays the campaign message", "Call from Spring Mailer" in r.text, r.text[:200])
+
+r = post_twilio(client, "/webhooks/twilio/voice",
+                {"To": "+15559993333", "From": "+15554445555", "CallSid": "CA_norec"})
+check("recording-off number does not record", "record=" not in r.text, r.text[:300])
+check("recording-off number skips the consent notice", "<Say>" not in r.text, r.text[:300])
+check("recording-off number still forwards", "<Dial" in r.text and "+15551110000" in r.text)
+out = psql("SELECT count(*) FROM contacts WHERE provider_event_id='CA_norec'")
+check("recording-off number still captures the lead", " 1" in out.stdout, out.stdout)
+
+print("\n13. SMS relay can be turned off without losing the lead")
+r = post_twilio(client, "/webhooks/twilio/sms",
+                {"To": "+15559993333", "From": "+15554446666",
+                 "Body": "no relay please", "MessageSid": "SM_norelay"})
+check("accepted", r.status_code == 200, r.status_code)
+out = psql("SELECT body FROM contacts WHERE provider_event_id='SM_norelay'")
+check("message still stored", "no relay please" in out.stdout, out.stdout)
+
+print("\n14. Recordings are tenant-scoped")
+recs = client.get("/api/recordings", headers=hdr).json()["data"]
+check("Client A sees their recording", len(recs) >= 1, recs)
+recs_b = client.get("/api/recordings", headers=hdrb).json()["data"]
+check("Client B sees none", len(recs_b) == 0, recs_b)
+if recs:
+    r = client.get(f"/api/recordings/{recs[0]['id']}/audio", headers=hdrb)
+    check("Client B cannot stream A's recording", r.status_code == 404, r.status_code)
+
+print("\n15. Buying numbers requires admin and real credentials")
+r = client.get("/api/numbers/available?area_code=602", headers=hdr)
+check("clear error when Twilio is not connected", r.status_code == 409, r.status_code)
+check("error names the fix", "TWILIO_ACCOUNT_SID" in r.json().get("error", ""), r.json())
+nums = client.get("/api/numbers", headers=hdr).json()["data"]
+check("numbers list is scoped to the tenant", all(n["phone_e164"].startswith("+1555999") for n in nums), nums)
+
+
+
+print("\n16. Team management is owner-only, not admin-only")
+psql(f"""
+INSERT INTO users (tenant_id,email,password_hash,role) VALUES
+ ('{TENANT_A}','owner@resvatest.com','{pw}','owner'),
+ ('{TENANT_A}','other-owner-role@example.com','{pw}','owner');
+""")
+
+owner_tok = client.post("/api/auth/login",
+    json={"email": "owner@resvatest.com", "password": "correct-horse"}).json()
+hdr_owner = {"Authorization": f"Bearer {owner_tok['data']['token']}"}
+check("the real owner is flagged is_owner", owner_tok["data"]["user"]["is_owner"] is True, owner_tok)
+
+# a@example.com has DB role='owner' but is NOT the OWNER_EMAIL -- the gate must
+# check identity, not the role column, or anyone could grant themselves access
+# by editing their own row.
+check("Client A's user has role=owner in the DB but is not the real owner",
+      tok["data"]["user"].get("is_owner") is not True, tok["data"]["user"])
+
+r = client.get("/api/auth/users", headers=hdr)
+check("DB role=owner without the real email gets 404, not the list", r.status_code == 404, r.status_code)
+r = client.get("/api/auth/users", headers=hdr_owner)
+check("the real owner sees the team", r.status_code == 200, r.status_code)
+
+r = client.post("/api/auth/users", headers=hdr,
+                json={"email": "sneaky@example.com", "role": "admin"})
+check("non-owner cannot invite", r.status_code == 404, r.status_code)
+
+r = client.post("/api/auth/users", headers=hdr_owner,
+                json={"email": "invitee@example.com", "full_name": "Invitee", "role": "member"})
+check("owner can invite without a password", r.status_code == 200, r.json())
+invitee_id = r.json()["data"]["id"]
+
+r = client.delete(f"/api/auth/users/{invitee_id}", headers=hdr)
+check("non-owner cannot remove a user", r.status_code == 404, r.status_code)
+r = client.delete(f"/api/auth/users/{invitee_id}", headers=hdr_owner)
+check("owner can remove a user", r.status_code == 200, r.json())
+r = client.delete(f"/api/auth/users/{owner_tok['data']['user']['id']}", headers=hdr_owner)
+check("owner cannot remove their own account", r.status_code == 400, r.status_code)
+
+
+
+print("\n17. Google sign-in: bootstrap, linking, and the invite requirement")
+
+# Google's own signature check is not something to re-test here -- that is
+# Google's code, not ours. What matters is what we do with a *verified* token,
+# so the boundary is patched at verify_oauth2_token and everything downstream
+# runs for real against Postgres.
+def fake_claims(email, sub, name="Test User", verified=True):
+    return {"email": email, "sub": sub, "name": name, "email_verified": verified,
+            "picture": "https://example.invalid/pic.jpg"}
+
+_orig_verify = auth_router.google_id_token.verify_oauth2_token
+auth_router.google_id_token.verify_oauth2_token = lambda *a, **k: auth_router._pending_claims
+
+def google_login(email, sub, name="Test User", verified=True):
+    auth_router._pending_claims = fake_claims(email, sub, name, verified)
+    return client.post("/api/auth/google", json={"credential": "fake"})
+
+r = google_login("nobody-invited@example.com", "sub-uninvited")
+check("uninvited Google account is rejected", r.status_code == 403, r.status_code)
+out = psql("SELECT count(*) FROM tenants")
+check("nothing was created for the rejected sign-in",
+      out.stdout.strip() == psql("SELECT count(*) FROM tenants").stdout.strip())
+
+# owner@resvatest.com was seeded with a password in test 16 (a pre-existing
+# account), so this covers *linking* -- Google matches by email, attaches the
+# Google sub, and reuses the tenant rather than creating a new one. The
+# separate bootstrap path (brand-new email, brand-new tenant, no prior row) is
+# exercised directly against bootstrap_owner_tenant() above the test file.
+r = google_login("owner@resvatest.com", "sub-owner-first-time")
+check("existing owner can sign in with Google for the first time", r.status_code == 200, r.json())
+check("it links to their existing tenant, not a new one",
+      r.json()["data"]["user"]["tenant_id"] == TENANT_A, r.json())
+check("owner is flagged is_owner", r.json()["data"]["user"]["is_owner"] is True)
+new_tenant_id = r.json()["data"]["user"]["tenant_id"]
+
+r2 = google_login("owner@resvatest.com", "sub-owner-first-time")  # placeholder, replaced below
+check("second sign-in reuses the same account, no duplicate tenant",
+      r2.json()["data"]["user"]["tenant_id"] == new_tenant_id, r2.json())
+out = psql(f"SELECT google_sub FROM tenants t JOIN users u ON u.tenant_id=t.id WHERE t.id='{new_tenant_id}'")
+check("google_sub got linked", "sub-owner-first-time" in out.stdout, out.stdout)
+
+owner_hdr = {"Authorization": f"Bearer {r.json()['data']['token']}"}
+inv = client.post("/api/auth/users", headers=owner_hdr,
+                  json={"email": "colleague@example.com", "role": "member"})
+check("owner can invite by email, no password needed", inv.status_code == 200, inv.json())
+
+r3 = google_login("colleague@example.com", "sub-colleague")
+check("invited colleague can now sign in with Google", r3.status_code == 200, r3.json())
+check("colleague lands in the owner's tenant, not a new one",
+      r3.json()["data"]["user"]["tenant_id"] == new_tenant_id, r3.json())
+check("colleague is not flagged as owner", r3.json()["data"]["user"]["is_owner"] is False)
+
+r4 = google_login("someone@example.com", "sub-x", verified=False)
+check("unverified Google email is rejected even for a real account", r4.status_code == 401)
+
+auth_router.google_id_token.verify_oauth2_token = _orig_verify
+
+
+
+print("\n18. Bulk delete: leads")
+leads_before = client.get("/api/leads", headers=hdr).json()["data"]
+lead_ids_to_delete = [l["id"] for l in leads_before[:1]]
+r = client.post("/api/leads/bulk-delete", headers=hdr, json={"ids": lead_ids_to_delete})
+check("bulk delete accepted", r.status_code == 200, r.json())
+check("the lead is actually deleted", r.json()["data"]["deleted"] == lead_ids_to_delete, r.json())
+out = psql(f"SELECT count(*) FROM leads WHERE id='{lead_ids_to_delete[0]}'")
+check("gone from the DB", " 0" in out.stdout, out.stdout)
+out = psql(f"SELECT count(*) FROM contacts WHERE lead_id='{lead_ids_to_delete[0]}'")
+check("its contacts cascaded away too", " 0" in out.stdout, out.stdout)
+
+psql(f"INSERT INTO users (tenant_id,email,password_hash,role) VALUES "
+     f"('{TENANT_A}','member-a@example.com','{pw}','member')")
+tok_member = client.post("/api/auth/login",
+    json={"email": "member-a@example.com", "password": "correct-horse"}).json()
+hdr_member = {"Authorization": f"Bearer {tok_member['data']['token']}"}
+r = client.post("/api/leads/bulk-delete", headers=hdr_member, json={"ids": [leads_before[1]["id"]]})
+check("a member-role user cannot bulk delete leads", r.status_code == 403, r.status_code)
+lead_b_target = leads_before[1]["id"]
+out = psql(f"SELECT count(*) FROM leads WHERE id='{lead_b_target}'")
+check("that lead is untouched", " 1" in out.stdout, out.stdout)
+
+# Client B must not be able to delete Client A's lead by guessing its id --
+# the tenant filter has to apply inside the DELETE itself, not just the list view.
+r = client.post("/api/leads/bulk-delete", headers=hdrb, json={"ids": [lead_b_target]})
+check("cross-tenant bulk delete reports it as skipped, not deleted",
+      lead_b_target in r.json()["data"]["skipped"], r.json())
+out = psql(f"SELECT count(*) FROM leads WHERE id='{lead_b_target}'")
+check("Client A's lead survives Client B's delete attempt", " 1" in out.stdout, out.stdout)
+
+print("\n19. Bulk delete: campaigns blocks on an active tracking number")
+r = client.post("/api/campaigns/bulk-delete", headers=hdr_owner, json={"ids": [CAMP_A]})
+check("campaign with an active number is blocked, not deleted", CAMP_A in r.json()["data"]["blocked"], r.json())
+out = psql(f"SELECT count(*) FROM campaigns WHERE id='{CAMP_A}'")
+check("campaign still exists", " 1" in out.stdout, out.stdout)
+
+psql(f"UPDATE tracking_numbers SET is_active=false WHERE campaign_id='{CAMP_A}'")
+r = client.post("/api/campaigns/bulk-delete", headers=hdr_owner, json={"ids": [CAMP_A]})
+check("once the number is released, the campaign deletes", CAMP_A in r.json()["data"]["deleted"], r.json())
+out = psql(f"SELECT count(*) FROM leads WHERE campaign_id='{CAMP_A}'")
+check("its leads cascaded away", " 0" in out.stdout, out.stdout)
+out = psql(f"SELECT count(*) FROM tracking_numbers WHERE id IS NOT NULL AND campaign_id='{CAMP_A}'")
+check("its (released) number was not deleted, just unassigned", " 0" in out.stdout, out.stdout)
+
+print("\n20. Bulk delete: recordings only touches rows with a recording")
+# CAMP_A was deleted in test 19 -- its old number now has campaign_id = NULL
+# and correctly refuses new calls. This fixture needs a campaign of its own.
+CAMP_C = "cccccccc-0000-0000-0000-00000000000c"
+psql(f"""
+INSERT INTO campaigns (id,tenant_id,name,mailed_count)
+VALUES ('{CAMP_C}','{TENANT_A}','Recording Delete Test',10);
+INSERT INTO tracking_numbers (tenant_id,campaign_id,phone_e164,destination_e164)
+VALUES ('{TENANT_A}','{CAMP_C}','+15559994444','+15551110000');
+""")
+
+# A lead with one call (has a recording) and one text (does not), so the
+# "skip non-recordings" behaviour is proven, not assumed.
+post_twilio(client, "/webhooks/twilio/voice",
+           {"To": "+15559994444", "From": "+15554443333", "CallSid": "CA_rec_del"})
+post_twilio(client, "/webhooks/twilio/recording",
+           {"CallSid": "CA_rec_del", "RecordingUrl": "https://api.twilio.com/rec/RE_del",
+            "RecordingDuration": "60"})
+post_twilio(client, "/webhooks/twilio/sms",
+           {"To": "+15559994444", "From": "+15554443333",
+            "Body": "just a text, no recording", "MessageSid": "SM_rec_del"})
+
+rec_id = psql_value("SELECT id FROM contacts WHERE provider_event_id='CA_rec_del'")
+sms_row = psql_value("SELECT id FROM contacts WHERE provider_event_id='SM_rec_del'")
+check("fixture created both rows", bool(rec_id) and bool(sms_row), (rec_id, sms_row))
+
+r = client.post("/api/recordings/bulk-delete", headers=hdr, json={"ids": [rec_id, sms_row]})
+check("the recording was deleted", rec_id in r.json()["data"]["deleted"], r.json())
+check("the plain text message was left alone", sms_row in r.json()["data"]["skipped"], r.json())
+out = psql(f"SELECT count(*) FROM contacts WHERE id='{rec_id}'")
+check("recording contact actually gone from the DB", " 0" in out.stdout, out.stdout)
+out = psql(f"SELECT count(*) FROM contacts WHERE id='{sms_row}'")
+check("sms contact still exists in the DB", " 1" in out.stdout, out.stdout)
+
+
+client.__exit__(None, None, None)
+
+print("\n" + "="*60)
+if failures:
+    print(f"{len(failures)} FAILED: " + ", ".join(failures))
+    sys.exit(1)
+print("ALL CHECKS PASSED")

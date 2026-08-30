@@ -1,0 +1,283 @@
+/*
+   VOS Connect Design Tokens — blue & white.
+
+   Diverged from the vos-tool source on purpose: that system is achromatic ink
+   on warm stone, this one is a blue accent on cool white, with a deep navy
+   (not neutral black) dark mode. Token NAMES are kept identical to vos-tool so
+   components port between the two projects unchanged; only the values differ.
+
+   Light mode default. Dark mode via [data-theme="dark"] on <html>.
+   Shadow-as-border throughout.
+*/
+
+/* ═══════════════════════════ LIGHT ═══════════════════════════ */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* ── Fonts ── */
+  --font-sans:  'Geist', 'Inter', Arial, 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif;
+  --font-mono:  'Geist Mono', ui-monospace, SFMono-Regular, 'Roboto Mono', Menlo, Monaco, 'Courier New', monospace;
+
+  /* ── Brand accent — blue ── */
+  --accent:          #2563eb;
+  --accent-hover:    #1d4ed8;
+  --accent-muted:    rgba(37, 99, 235, 0.09);
+  --accent-subtle:   rgba(37, 99, 235, 0.05);
+  --accent-border:   rgba(37, 99, 235, 0.24);
+  --accent-text:     #1d4ed8;
+
+  /* ── Funnel ordinal ramp -- validated via the dataviz skill validator,
+     not eyeballed. Solid steps, not opacity blends: an opacity-mixed bar
+     loses contrast against a tinted track, which is what made the funnel
+     bars nearly invisible in dark mode before this. ── */
+  --funnel-1: #60a5fa;
+  --funnel-2: #3b82f6;
+  --funnel-3: #1d4ed8;
+
+  /* ── Chart-only accents (mini funnel chart) --
+     Deliberately separate from --accent and --semantic-error: those carry
+     real meaning elsewhere (buttons, error states, form validation) and
+     shouldn't shift just because one decorative chart wants richer tones. ── */
+  --chart-primary:  #1e3a8a;
+  --chart-negative: #b91c1c;
+
+  /* ── Canvas — cool white; cards sit brighter than the page ── */
+  --surface-page:    #f5f8fd;
+  --surface-sidebar: #ffffff;
+  --surface-card:    #ffffff;
+  --surface-input:   #ffffff;
+  --surface-soft:    #eaf1fb;
+
+  /* ── Glass surfaces (login card, modals) ── */
+  --glass-card-bg:     rgba(255, 255, 255, 0.82);
+  --glass-card-border: rgba(37, 99, 235, 0.18);
+  --glass-blur:        blur(20px) saturate(180%);
+
+  /* ── Text — navy-tinted ink, never pure black ── */
+  --t-primary:      #0d1b2e;
+  --t-secondary:    #3d5170;
+  --t-muted:        #6b7f9c;
+  --t-placeholder:  #9aabc2;
+  --t-on-dark:      #ffffff;
+  --t-on-primary:   #ffffff;
+
+  /* ── Borders — cool blue-grey ── */
+  --b-subtle:   rgba(13, 40, 80, 0.09);
+  --b-medium:   rgba(13, 40, 80, 0.15);
+  --b-strong:   rgba(13, 40, 80, 0.22);
+  --b-divider:  rgba(13, 40, 80, 0.10);
+  --b-focus:    var(--accent);
+
+  /* ── Shadow stack ── */
+  --shadow-border: rgba(13, 40, 80, 0.10) 0px 0px 0px 1px;
+  --shadow-ring:   rgb(214, 225, 240) 0px 0px 0px 1px;
+  --shadow-card:   0px 0px 0px 1px rgba(13,40,80,0.08),
+                   0px 2px 4px rgba(13,40,80,0.04),
+                   0px 8px 24px rgba(13,40,80,0.07),
+                   0px 0px 0px 1px #ffffff inset;
+  --shadow-card-hover: 0px 0px 0px 1px rgba(37,99,235,0.20),
+                       0px 4px 8px rgba(13,40,80,0.06),
+                       0px 16px 40px rgba(13,40,80,0.10);
+  --shadow-glass:  0px 0px 0px 1px rgba(255,255,255,0.9),
+                   0px 4px 16px rgba(13,40,80,0.10),
+                   0px 20px 60px rgba(13,40,80,0.14);
+  --shadow-soft:   0px 2px 8px rgba(13,40,80,0.07);
+  --shadow-accent: 0px 2px 4px rgba(37,99,235,0.18),
+                   0px 8px 20px -6px rgba(37,99,235,0.45);
+  --focus-ring:    0 0 0 2px #f5f8fd, 0 0 0 4px var(--accent);
+
+  /* ── Interactions ── */
+  --hover-overlay:  rgba(37, 99, 235, 0.07);
+  --active-overlay: rgba(37, 99, 235, 0.12);
+  --selected-bg:    var(--accent-muted);
+  --selected-text:  var(--accent-text);
+  --selected-check: var(--accent);
+  --c-dropdown:     #ffffff;
+
+  /* ── Buttons ── */
+  --btn-primary-bg:     var(--accent);
+  --btn-primary-text:   #ffffff;
+  --btn-primary-hover:  var(--accent-hover);
+  --btn-secondary-bg:   #ffffff;
+  --btn-secondary-text: var(--t-primary);
+  --btn-secondary-shadow: rgb(205, 218, 236) 0px 0px 0px 1px;
+
+  --btn-heavy-bg:      var(--accent);
+  --btn-heavy-text:    #ffffff;
+  --btn-heavy-hover:   var(--accent-hover);
+  --btn-lite-bg:       var(--accent);
+  --btn-lite-text:     #ffffff;
+  --btn-lite-border:   transparent;
+  --btn-lite-hover:    var(--accent-hover);
+
+  /* ── Workflow accents ── */
+  --ship-red:     #ef4444;
+  --preview-pink: #db2777;
+  --dev-blue:     #2563eb;
+  --link-blue:    #1d4ed8;
+
+  /* ── Badge ── */
+  --badge-bg:   #e4edff;
+  --badge-text: #1d4ed8;
+
+  /* ── Semantic ── */
+  --semantic-success: #0f9d58;
+  --semantic-error:   #dc2626;
+  --semantic-warning: #d97706;
+  --semantic-success-bg: rgba(15, 157, 88, 0.13);
+  --semantic-error-bg:   rgba(220, 38, 38, 0.13);
+  --semantic-warning-bg: rgba(217, 119, 6, 0.14);
+
+  /* ── Neutral scale ── */
+  --vos-black: #0d1b2e;
+  --vos-600:   #3d5170;
+  --vos-500:   #6b7f9c;
+  --vos-400:   #9aabc2;
+  --vos-200:   #dbe4f0;
+  --vos-50:    #eef3fa;
+
+  --c-base:    #ffffff;
+  --c-deep:    #eaf1fb;
+  --c-float:   #ffffff;
+  --c-raised:  #e2ecfa;
+  --c-calendar: #ffffff;
+
+  --surface-strong: #cfdcef;
+
+  /* ── Radius ── */
+  --radius-xs:   2px;
+  --radius-sm:   4px;
+  --radius-md:   6px;
+  --radius-lg:   8px;
+  --radius-xl:   12px;
+  --radius-xxl:  64px;
+  --radius-pill: 9999px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ═══════════════════════════ DARK ════════════════════════════ */
+/* Deep navy rather than neutral black — keeps the blue identity after dark. */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --accent:        #60a5fa;
+  --accent-hover:  #93c5fd;
+  --accent-muted:  rgba(96, 165, 250, 0.14);
+  --accent-subtle: rgba(96, 165, 250, 0.07);
+  --accent-border: rgba(96, 165, 250, 0.30);
+  --accent-text:   #93c5fd;
+
+  --funnel-1: #1d4ed8;
+  --funnel-2: #3b82f6;
+  --funnel-3: #60a5fa;
+
+  --chart-primary:  #3d4f9c;
+  --chart-negative: #c74848;
+
+  --glass-card-bg:     rgba(12, 22, 40, 0.80);
+  --glass-card-border: rgba(96, 165, 250, 0.20);
+  --glass-blur:        blur(20px) saturate(160%);
+
+  /* Page darker, cards + soft meaningfully lighter -- the previous values
+     measured ~1.08:1 contrast between card and page (WCAG AA text needs
+     4.5:1; this is a background/background separation which has no formal
+     floor, but 1.08 reads as one flat surface, which was the actual "plain"
+     complaint). Card/page is now ~1.22, soft/page ~1.44 -- each step visible. */
+  --surface-page:    #05080f;
+  --surface-sidebar: #05080f;
+  --surface-card:    #131f38;
+  --surface-input:   #131f38;
+  --surface-soft:    #1c2c4c;
+
+  --t-primary:      #e9eff9;
+  --t-secondary:    #a8b8d0;
+  --t-muted:        #7286a3;
+  --t-placeholder:  #55688a;
+  --t-on-dark:      #0d1b2e;
+  --t-on-primary:   #06101f;
+
+  --b-subtle:   rgba(148, 180, 255, 0.14);
+  --b-medium:   rgba(148, 180, 255, 0.19);
+  --b-strong:   rgba(148, 180, 255, 0.26);
+  --b-divider:  rgba(148, 180, 255, 0.15);
+  --b-focus:    #60a5fa;
+
+  --shadow-border: rgba(148, 180, 255, 0.18) 0px 0px 0px 1px;
+  --shadow-ring:   rgba(148, 180, 255, 0.18) 0px 0px 0px 1px;
+  --shadow-card:   rgba(148, 180, 255, 0.10) 0px 0px 0px 1px,
+                   rgba(0,0,0,0.40) 0px 2px 8px,
+                   rgba(0,0,0,0.30) 0px 8px 24px -8px,
+                   rgba(148, 180, 255, 0.03) 0px 0px 0px 1px inset;
+  --shadow-card-hover: 0px 0px 0px 1px rgba(96,165,250,0.28),
+                       0px 8px 32px rgba(0,0,0,0.50);
+  --shadow-glass:  0px 0px 0px 1px rgba(96,165,250,0.16),
+                   0px 4px 24px rgba(0,0,0,0.55),
+                   0px 20px 60px rgba(0,0,0,0.45);
+  --shadow-soft:   rgba(0,0,0,0.35) 0px 2px 8px;
+  --shadow-accent: 0px 2px 6px rgba(0,0,0,0.40),
+                   0px 8px 22px -6px rgba(96,165,250,0.35);
+  --focus-ring:    0 0 0 2px #070d19, 0 0 0 4px #60a5fa;
+
+  --hover-overlay:  rgba(148, 180, 255, 0.08);
+  --active-overlay: rgba(148, 180, 255, 0.13);
+  --selected-bg:    var(--accent-muted);
+  --selected-text:  var(--accent-text);
+  --selected-check: var(--accent);
+  --c-dropdown:     #131e33;
+
+  --btn-primary-bg:     var(--accent);
+  --btn-primary-text:   var(--t-on-primary);
+  --btn-primary-hover:  var(--accent-hover);
+  --btn-secondary-bg:   #0e1728;
+  --btn-secondary-text: #e9eff9;
+  --btn-secondary-shadow: rgba(148, 180, 255, 0.20) 0px 0px 0px 1px;
+
+  --btn-heavy-bg:      var(--accent);
+  --btn-heavy-text:    #06101f;
+  --btn-heavy-hover:   var(--accent-hover);
+  --btn-lite-bg:       var(--accent);
+  --btn-lite-text:     #06101f;
+  --btn-lite-border:   transparent;
+  --btn-lite-hover:    var(--accent-hover);
+
+  --ship-red:     #f87171;
+  --preview-pink: #f472b6;
+  --dev-blue:     #60a5fa;
+  --link-blue:    #93c5fd;
+
+  --badge-bg:   rgba(96, 165, 250, 0.16);
+  --badge-text: #93c5fd;
+
+  --semantic-success: #4ade80;
+  --semantic-error:   #f87171;
+  --semantic-warning: #fbbf24;
+  --semantic-success-bg: rgba(74, 222, 128, 0.15);
+  --semantic-error-bg:   rgba(248, 113, 113, 0.15);
+  --semantic-warning-bg: rgba(251, 191, 36, 0.15);
+
+  --vos-black: #e9eff9;
+  --vos-600:   #a8b8d0;
+  --vos-500:   #7286a3;
+  --vos-400:   #55688a;
+  --vos-200:   #253352;
+  --vos-50:    #16223a;
+
+  --c-base:    #131f38;
+  --c-deep:    #05080f;
+  --c-float:   #1c2c4c;
+  --c-raised:  #22345a;
+  --c-calendar: #1c2c4c;
+
+  --surface-strong: #22345a;
+}
+
+/* ── Keyframes ── */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}

@@ -1,0 +1,19 @@
+.venv/
+node_modules/
+dist/
+static/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+.DS_Store
+*.tsbuildinfo
+
+# Local Claude Code tooling -- not part of the app, and emil-skills is a
+# nested git repo that would break on clone if committed as a plain folder.
+.claude/
+
+# Original source stash for the login-page video; the copy actually used by
+# the app lives in frontend/public/video/. Keeping both would double the repo.
+wallpaper/

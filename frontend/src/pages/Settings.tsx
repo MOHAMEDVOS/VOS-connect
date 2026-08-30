@@ -1,0 +1,825 @@
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { api, type CampaignStat, type Integrations, type TrackingNumber, type User } from "../api";
+import { useAuth } from "../auth";
+import AddNumberWizard from "../components/AddNumberWizard";
+import { useSelection } from "../hooks/useSelection";
+import { BulkActionBar } from "../components/ui/BulkActionBar";
+import { Checkbox } from "../components/ui/Checkbox";
+import { Toggle } from "../components/ui/Toggle";
+import {
+  Card, Empty, ErrorNote, Spinner, Td, Th, fmtPhone,
+} from "../components/ui";
+
+type Tab = "numbers" | "campaigns" | "team" | "integrations";
+
+export default function Settings() {
+  const { user } = useAuth();
+  const isOwner = !!user?.is_owner;
+  const [tab, setTab] = useState<Tab>("numbers");
+
+  return (
+    <div className="flex flex-col gap-8">
+      <h1 className="text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">Settings</h1>
+      <p className="text-[14px] text-t-muted font-medium tracking-tight">
+        Tracking numbers, campaigns, and who can see them.
+      </p>
+
+      <div className="mt-5 flex flex-wrap gap-2">
+        {(
+          [
+            ["numbers", "Tracking numbers"],
+            ["campaigns", "Campaigns"],
+            // Team and Integrations are not just hidden -- the server 404s
+            // both routes for anyone but the owner account, so there is
+            // nothing to fetch even if someone forces a tab open by hand.
+            ...(isOwner
+              ? ([
+                  ["team", "Team"],
+                  ["integrations", "Integrations"],
+                ] as [Tab, string][])
+              : []),
+          ] as [Tab, string][]
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
+              tab === key
+                ? "bg-accent text-[var(--t-on-primary)]"
+                : "border border-b-subtle bg-surface-card text-t-secondary transition-colors hover:bg-[var(--hover-overlay)]"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-4">
+        {tab === "numbers" && <NumbersTab />}
+        {tab === "campaigns" && <CampaignsTab />}
+        {tab === "team" && isOwner && <TeamTab />}
+        {tab === "integrations" && isOwner && <IntegrationsTab />}
+      </div>
+    </div>
+  );
+}
+
+const INPUT =
+  "rounded-lg border border-b-subtle px-3 py-2 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]";
+const BTN =
+  "bg-accent text-[var(--t-on-primary)] shadow-[var(--shadow-accent)] hover:bg-[var(--accent-hover)] rounded-md px-4 py-2 text-[10px] font-medium disabled:opacity-50";
+
+/* ------------------------------------------------------------- numbers */
+
+function NumbersTab() {
+  const [rows, setRows] = useState<TrackingNumber[] | null>(null);
+  const [campaigns, setCampaigns] = useState<CampaignStat[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [wizard, setWizard] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [toggling, setToggling] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    Promise.all([api.numbers(), api.campaignStats()])
+      .then(([n, c]) => {
+        setRows(n);
+        setCampaigns(c);
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+
+  useEffect(load, [load]);
+
+  async function saveDestination(id: string) {
+    try {
+      await api.updateNumber(id, { destination_e164: draft });
+      setEditing(null);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update");
+    }
+  }
+
+  async function toggleField(n: TrackingNumber, field: "record_calls" | "forward_sms") {
+    const key = `${n.id}:${field}`;
+    setToggling(key);
+    try {
+      await api.updateNumber(n.id, { [field]: !n[field] });
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update");
+    } finally {
+      setToggling(null);
+    }
+  }
+
+  async function release(n: TrackingNumber) {
+    if (
+      !confirm(
+        `Release ${fmtPhone(n.phone_e164)}?\n\nTwilio stops billing for it and it ` +
+          `stops collecting leads. Past leads keep their history.`
+      )
+    )
+      return;
+    try {
+      await api.releaseNumber(n.id);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not release number");
+    }
+  }
+
+  if (!rows) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;
+
+  return (
+    <>
+      {error && <div className="mb-4"><ErrorNote message={error} /></div>}
+
+      <div className="mb-4 flex items-center justify-between">
+        <p className="text-sm text-t-muted">
+          Numbers printed on your mail. Each one belongs to a campaign.
+        </p>
+        <button onClick={() => setWizard(true)} className={BTN}>
+          Add a number
+        </button>
+      </div>
+
+      <Card className="overflow-hidden">
+        {rows.length === 0 ? (
+          <Empty
+            title="No tracking numbers yet"
+            hint="Add one and attach it to a campaign — leads start collecting immediately."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr>
+                  <Th>Number</Th>
+                  <Th>Forwards to</Th>
+                  <Th>Campaign</Th>
+                  <Th>Options</Th>
+                  <Th>Calls / texts</Th>
+                  <Th></Th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((n) => (
+                  <tr key={n.id} className={n.is_active ? "" : "opacity-50"}>
+                    <Td>
+                      <div className="tabular font-semibold">{fmtPhone(n.phone_e164)}</div>
+                      <div className="text-xs text-t-muted">{n.name ?? "—"}</div>
+                      {!n.is_active && (
+                        <span className="text-xs text-[var(--semantic-error)]">released</span>
+                      )}
+                    </Td>
+                    <Td>
+                      {editing === n.id ? (
+                        <div className="flex gap-1.5">
+                          <input
+                            value={draft}
+                            onChange={(e) => setDraft(e.target.value)}
+                            className={`${INPUT} w-40`}
+                            autoFocus
+                          />
+                          <button
+                            onClick={() => saveDestination(n.id)}
+                            className="text-sm font-medium text-t-primary"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setEditing(n.id);
+                            setDraft(n.destination_e164);
+                          }}
+                          className="tabular text-left hover:underline"
+                          title="Click to change"
+                        >
+                          {fmtPhone(n.destination_e164)}
+                        </button>
+                      )}
+                    </Td>
+                    <Td className="text-t-muted">{n.campaign_name ?? "— unassigned —"}</Td>
+                    <Td>
+                      <div className="flex flex-col gap-1.5">
+                        <label className="flex items-center gap-2 text-xs text-t-secondary">
+                          <Toggle
+                            checked={n.record_calls}
+                            onChange={() => toggleField(n, "record_calls")}
+                            disabled={toggling === `${n.id}:record_calls`}
+                            label={`Recording for ${fmtPhone(n.phone_e164)}`}
+                          />
+                          Recording
+                        </label>
+                        <label className="flex items-center gap-2 text-xs text-t-secondary">
+                          <Toggle
+                            checked={n.forward_sms}
+                            onChange={() => toggleField(n, "forward_sms")}
+                            disabled={toggling === `${n.id}:forward_sms`}
+                            label={`SMS relay for ${fmtPhone(n.phone_e164)}`}
+                          />
+                          SMS relay
+                        </label>
+                        {n.whisper_message && <Pill>whisper</Pill>}
+                      </div>
+                    </Td>
+                    <Td className="tabular text-t-muted">{n.contact_count ?? 0}</Td>
+                    <Td>
+                      {n.is_active && (
+                        <button
+                          onClick={() => release(n)}
+                          className="text-sm text-[var(--semantic-error)] hover:underline"
+                        >
+                          Release
+                        </button>
+                      )}
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {wizard && (
+        <AddNumberWizard
+          campaigns={campaigns}
+          onClose={() => setWizard(false)}
+          onDone={() => {
+            setWizard(false);
+            load();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function Pill({ children }: { children: ReactNode }) {
+  return (
+    <span className="rounded-full bg-[var(--surface-soft)] px-2 py-0.5 text-xs text-t-secondary">
+      {children}
+    </span>
+  );
+}
+
+/* ----------------------------------------------------------- campaigns */
+
+function CampaignsTab() {
+  const [rows, setRows] = useState<CampaignStat[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [form, setForm] = useState({ name: "", list_name: "", mailed_at: "", mailed_count: "" });
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState({ name: "", list_name: "", mailed_at: "", mailed_count: "" });
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => {
+    api.campaignStats().then(setRows).catch((e) => setError(e.message));
+  }, []);
+  useEffect(load, [load]);
+
+  const ids = (rows ?? []).map((c) => c.id);
+  const { selected, toggle, toggleAll, clear, allSelected, someSelected } = useSelection(ids);
+
+  async function deleteSelected() {
+    const targets = [...selected];
+    if (
+      !confirm(
+        `Delete ${targets.length} campaign${targets.length === 1 ? "" : "s"}? ` +
+          `This permanently removes its leads and call/text history. This cannot be undone. ` +
+          `A campaign with an active tracking number is skipped -- release the number first.`
+      )
+    )
+      return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await api.bulkDeleteCampaigns(targets);
+      if (res.blocked.length > 0) {
+        setError(
+          `${res.blocked.length} campaign${res.blocked.length === 1 ? "" : "s"} ` +
+            `${res.blocked_reason ?? "could not be deleted."}`
+        );
+      }
+      clear();
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not delete campaigns");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  function startEdit(c: CampaignStat) {
+    setEditingId(c.id);
+    setEditDraft({
+      name: c.name,
+      list_name: c.list_name ?? "",
+      mailed_at: c.mailed_at ?? "",
+      mailed_count: String(c.mailed_count),
+    });
+  }
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editingId) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.updateCampaign(editingId, {
+        name: editDraft.name.trim(),
+        list_name: editDraft.list_name.trim() || null,
+        mailed_at: editDraft.mailed_at || null,
+        mailed_count: Number(editDraft.mailed_count) || 0,
+      });
+      setEditingId(null);
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update campaign");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function create(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.createCampaign({
+        name: form.name.trim(),
+        list_name: form.list_name.trim() || null,
+        mailed_at: form.mailed_at || null,
+        mailed_count: Number(form.mailed_count) || 0,
+      });
+      setForm({ name: "", list_name: "", mailed_at: "", mailed_count: "" });
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create campaign");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {error && <div className="mb-4"><ErrorNote message={error} /></div>}
+
+      <Card className="p-5">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+          New campaign
+        </h2>
+        <form onSubmit={create} className="mt-4 grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">Name</span>
+            <input
+              required
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="Spring Mailer — Maricopa County"
+              className={INPUT}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">List name</span>
+            <input
+              value={form.list_name}
+              onChange={(e) => setForm({ ...form, list_name: e.target.value })}
+              placeholder="AZ absentee owners"
+              className={INPUT}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">Date mailed</span>
+            <input
+              type="date"
+              value={form.mailed_at}
+              onChange={(e) => setForm({ ...form, mailed_at: e.target.value })}
+              className={INPUT}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">How many homeowners mailed</span>
+            <input
+              type="number"
+              min="0"
+              value={form.mailed_count}
+              onChange={(e) => setForm({ ...form, mailed_count: e.target.value })}
+              placeholder="4200"
+              className={INPUT}
+            />
+            <span className="text-xs text-t-muted">
+              Response rate is leads ÷ this number. Without it there is no rate.
+            </span>
+          </label>
+          <div className="sm:col-span-2">
+            <button type="submit" disabled={busy} className={BTN}>
+              {busy ? "Creating…" : "Create campaign"}
+            </button>
+          </div>
+        </form>
+      </Card>
+
+      <div className="mt-4 flex justify-end">
+        <BulkActionBar
+          count={selected.size}
+          onClear={clear}
+          onDelete={deleteSelected}
+          deleting={deleting}
+          noun="campaign"
+        />
+      </div>
+
+      <Card className="mt-2 overflow-hidden">
+        {!rows ? (
+          <Spinner />
+        ) : rows.length === 0 ? (
+          <Empty title="No campaigns yet" />
+        ) : (
+          <table className="w-full border-collapse">
+            <thead>
+              <tr>
+                <Th className="w-10">
+                  <Checkbox
+                    checked={allSelected}
+                    indeterminate={someSelected}
+                    onChange={toggleAll}
+                    aria-label="Select all campaigns"
+                  />
+                </Th>
+                <Th>Campaign</Th>
+                <Th>List</Th>
+                <Th>Mailed</Th>
+                <Th>Volume</Th>
+                <Th>Leads</Th>
+                <Th></Th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((c) =>
+                editingId === c.id ? (
+                  <tr key={c.id} className="bg-[var(--accent-muted)]">
+                    <Td></Td>
+                    <Td colSpan={5}>
+                      <form
+                        onSubmit={saveEdit}
+                        className="flex flex-wrap items-end gap-2.5 py-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[11px] text-t-muted">Name</span>
+                          <input
+                            required
+                            autoFocus
+                            value={editDraft.name}
+                            onChange={(e) => setEditDraft({ ...editDraft, name: e.target.value })}
+                            className={`${INPUT} w-48`}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[11px] text-t-muted">List</span>
+                          <input
+                            value={editDraft.list_name}
+                            onChange={(e) => setEditDraft({ ...editDraft, list_name: e.target.value })}
+                            className={`${INPUT} w-40`}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[11px] text-t-muted">Date mailed</span>
+                          <input
+                            type="date"
+                            value={editDraft.mailed_at}
+                            onChange={(e) => setEditDraft({ ...editDraft, mailed_at: e.target.value })}
+                            className={`${INPUT} w-36`}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[11px] text-t-muted">Volume</span>
+                          <input
+                            type="number"
+                            min="0"
+                            value={editDraft.mailed_count}
+                            onChange={(e) => setEditDraft({ ...editDraft, mailed_count: e.target.value })}
+                            className={`${INPUT} w-24`}
+                          />
+                        </label>
+                        <div className="flex gap-1.5 pb-0.5">
+                          <button type="submit" disabled={saving} className={BTN}>
+                            {saving ? "Saving…" : "Save"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingId(null)}
+                            className="rounded-md border border-b-subtle px-3 py-1.5 text-[13px] font-medium text-t-secondary hover:bg-[var(--hover-overlay)]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    </Td>
+                  </tr>
+                ) : (
+                  <tr
+                    key={c.id}
+                    onClick={() => toggle(c.id)}
+                    className={`cursor-pointer transition-colors hover:bg-[var(--hover-overlay)] ${
+                      selected.has(c.id) ? "bg-[var(--accent-muted)]" : ""
+                    }`}
+                  >
+                    <Td>
+                      <Checkbox
+                        checked={selected.has(c.id)}
+                        onChange={() => toggle(c.id)}
+                        aria-label={`Select ${c.name}`}
+                      />
+                    </Td>
+                    <Td className="font-medium">{c.name}</Td>
+                    <Td className="text-t-muted">{c.list_name ?? "—"}</Td>
+                    <Td className="text-t-muted">{c.mailed_at ?? "—"}</Td>
+                    <Td className="tabular">{c.mailed_count.toLocaleString()}</Td>
+                    <Td className="tabular font-semibold">{c.leads}</Td>
+                    <Td>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          startEdit(c);
+                        }}
+                        className="text-[13px] font-medium text-t-primary hover:underline"
+                      >
+                        Edit
+                      </button>
+                    </Td>
+                  </tr>
+                )
+              )}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- team */
+
+function TeamTab() {
+  const { user: me } = useAuth();
+  const [rows, setRows] = useState<User[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ email: "", full_name: "", role: "member" });
+
+  const load = useCallback(() => {
+    api.users().then(setRows).catch((e) => setError(e.message));
+  }, []);
+  useEffect(load, [load]);
+
+  async function invite(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.inviteUser({
+        email: form.email.trim(),
+        full_name: form.full_name.trim() || undefined,
+        role: form.role,
+      });
+      setForm({ email: "", full_name: "", role: "member" });
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add user");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(u: User) {
+    if (!confirm(`Remove ${u.email}? They will no longer be able to sign in.`)) return;
+    try {
+      await api.removeUser(u.id);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not remove user");
+    }
+  }
+
+  return (
+    <>
+      {error && <div className="mb-4"><ErrorNote message={error} /></div>}
+
+      <Card className="p-5">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+          Add someone
+        </h2>
+        <p className="mt-1 text-xs text-t-muted">
+          They sign in with Google using this exact email address — there is no
+          password. They join your account only and can never see another
+          client's leads, and only you see this tab.
+        </p>
+        <form onSubmit={invite} className="mt-4 grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">Google email</span>
+            <input
+              type="email"
+              required
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              placeholder="name@gmail.com"
+              className={INPUT}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">Name</span>
+            <input
+              value={form.full_name}
+              onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+              className={INPUT}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 sm:col-span-2">
+            <span className="text-sm font-medium">Role</span>
+            <select
+              value={form.role}
+              onChange={(e) => setForm({ ...form, role: e.target.value })}
+              className={INPUT}
+            >
+              <option value="member">Member — can view and set lead outcomes</option>
+              <option value="admin">Admin — can also buy numbers and edit campaigns</option>
+            </select>
+          </label>
+          <div className="sm:col-span-2">
+            <button type="submit" disabled={busy} className={BTN}>
+              {busy ? "Adding…" : "Add user"}
+            </button>
+          </div>
+        </form>
+      </Card>
+
+      <Card className="mt-4 overflow-hidden">
+        {(() => {
+          // Your own row never shows here -- this list is for managing other
+          // people's access, not for looking at your own account.
+          const others = rows?.filter((u) => u.id !== me?.id) ?? null;
+
+          if (!others) return <Spinner />;
+          if (others.length === 0)
+            return <Empty title="No one else has access yet" hint="Add someone above." />;
+
+          return (
+            <table className="w-full border-collapse">
+              <thead>
+                <tr>
+                  <Th>Email</Th>
+                  <Th>Name</Th>
+                  <Th>Role</Th>
+                  <Th></Th>
+                </tr>
+              </thead>
+              <tbody>
+                {others.map((u) => (
+                  <tr key={u.id}>
+                    <Td className="font-medium">{u.email}</Td>
+                    <Td className="text-t-muted">{u.full_name ?? "—"}</Td>
+                    <Td className="text-t-muted">{u.role}</Td>
+                    <Td>
+                      <button
+                        onClick={() => remove(u)}
+                        className="text-sm text-[var(--semantic-error)] hover:underline"
+                      >
+                        Remove
+                      </button>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        })()}
+      </Card>
+    </>
+  );
+}
+
+/* -------------------------------------------------------- integrations */
+
+function IntegrationsTab() {
+  const [data, setData] = useState<Integrations | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.integrations().then(setData).catch((e) => setError(e.message));
+  }, []);
+
+  async function copy(label: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(label);
+      setTimeout(() => setCopied(null), 1500);
+    } catch {
+      /* clipboard blocked -- the URL is visible on screen anyway */
+    }
+  }
+
+  if (error) return <ErrorNote message={error} />;
+  if (!data) return <Spinner />;
+
+  return (
+    <>
+      <Card className="p-5">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+          Carrier connection
+        </h2>
+        <p className="mt-1 text-xs text-t-muted">
+          Credentials are set in the server environment, not here — they are your
+          carrier account, shared across every client.
+        </p>
+
+        <ul className="mt-4 flex flex-col gap-3">
+          <li className="flex flex-wrap items-center gap-3">
+            <StatusDot on={data.twilio.configured} />
+            <span className="text-sm font-medium">Twilio</span>
+            <span className="text-sm text-t-muted">
+              {data.twilio.configured
+                ? `connected · ${data.twilio.account_sid_masked}`
+                : "not connected — set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN"}
+            </span>
+          </li>
+          <li className="flex flex-wrap items-center gap-3">
+            <StatusDot on={data.twilio.signature_verification} warn />
+            <span className="text-sm font-medium">Webhook signature checks</span>
+            <span className="text-sm text-t-muted">
+              {data.twilio.signature_verification
+                ? "on"
+                : "OFF — anyone can post fake leads. Never leave this off in production."}
+            </span>
+          </li>
+        </ul>
+      </Card>
+
+      <Card className="mt-4 p-5">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+          Webhook URLs
+        </h2>
+        <p className="mt-1 text-xs text-t-muted">
+          Numbers bought through this app are configured automatically. These are
+          for numbers you set up by hand.
+        </p>
+        <ul className="mt-4 flex flex-col gap-2">
+          {[
+            ["Twilio — a call comes in", data.webhooks.twilio_voice],
+            ["Twilio — a message comes in", data.webhooks.twilio_sms],
+          ].map(([label, url]) => (
+            <li key={label} className="flex flex-wrap items-center gap-2">
+              <span className="w-56 shrink-0 text-sm">{label}</span>
+              <code className="flex-1 overflow-x-auto rounded bg-[var(--surface-soft)] px-2 py-1 text-xs">
+                {url}
+              </code>
+              <button
+                onClick={() => copy(label, url)}
+                className="rounded border border-b-subtle px-2 py-1 text-xs hover:bg-[var(--hover-overlay)]"
+              >
+                {copied === label ? "Copied" : "Copy"}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-4 text-xs text-t-muted">
+          Your public URL is <code className="rounded bg-[var(--surface-soft)] px-1">{data.public_base_url}</code>.
+          Twilio signs the full URL, so this must match exactly what they call or
+          every webhook fails its signature check.
+        </p>
+      </Card>
+
+      <Card className="mt-4 p-5">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+          Recording announcement
+        </h2>
+        <p className="mt-2 text-sm">
+          {data.recording_announcement || (
+            <span className="text-[var(--semantic-error)]">
+              None set — recording without notice is illegal in all-party consent states.
+            </span>
+          )}
+        </p>
+      </Card>
+    </>
+  );
+}
+
+function StatusDot({ on, warn = false }: { on: boolean; warn?: boolean }) {
+  return (
+    <span
+      className="h-2.5 w-2.5 shrink-0 rounded-full"
+      style={{ background: on ? "#0ca30c" : warn ? "#d03b3b" : "#94a3b8" }}
+      aria-label={on ? "connected" : "not connected"}
+    />
+  );
+}

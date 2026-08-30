@@ -1,0 +1,315 @@
+/** Thin wrapper over the FastAPI backend.
+ *
+ * The API always answers {success, data} or {success, error}, so unwrapping
+ * happens here once rather than at every call site.
+ */
+
+const TOKEN_KEY = "resva_token";
+
+export function getToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* private browsing -- session stays in memory only */
+  }
+}
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const res = await fetch(`/api${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init.headers,
+    },
+  });
+
+  let payload: any = null;
+  try {
+    payload = await res.json();
+  } catch {
+    throw new ApiError("Server returned an unreadable response", res.status);
+  }
+
+  if (!res.ok || payload?.success === false) {
+    // An expired token should drop you at the login screen, not show an error
+    // you can do nothing about.
+    if (res.status === 401) setToken(null);
+    throw new ApiError(payload?.error ?? `Request failed (${res.status})`, res.status);
+  }
+  return payload.data as T;
+}
+
+export const api = {
+  publicConfig: () => request<PublicConfig>("/public/config"),
+  loginWithGoogle: (credential: string) =>
+    request<{ token: string; user: User }>("/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ credential }),
+    }),
+  login: (email: string, password: string) =>
+    request<{ token: string; user: User }>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  me: () => request<User>("/auth/me"),
+  summary: () => request<Summary>("/stats/summary"),
+  campaignStats: () => request<CampaignStat[]>("/stats/campaigns"),
+  oneCampaignStat: (id: string) => request<CampaignStat>(`/stats/campaigns/${id}`),
+  campaign: (id: string) => request<Campaign>(`/campaigns/${id}`),
+  createCampaign: (body: NewCampaign) =>
+    request<Campaign>("/campaigns", { method: "POST", body: JSON.stringify(body) }),
+  updateCampaign: (id: string, body: Partial<NewCampaign>) =>
+    request<Campaign>(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  addNumber: (campaignId: string, body: NewNumber) =>
+    request<TrackingNumber>(`/campaigns/${campaignId}/numbers`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  leads: (params: { campaign_id?: string; status?: string } = {}) => {
+    const q = new URLSearchParams(params as Record<string, string>).toString();
+    return request<Lead[]>(`/leads${q ? `?${q}` : ""}`);
+  },
+  lead: (id: string) => request<LeadDetail>(`/leads/${id}`),
+
+  numbers: () => request<TrackingNumber[]>("/numbers"),
+  availableNumbers: (params: { area_code?: string; contains?: string }) => {
+    const q = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v) as [string, string][]
+    ).toString();
+    return request<AvailableNumber[]>(`/numbers/available${q ? `?${q}` : ""}`);
+  },
+  purchaseNumber: (body: PurchaseNumber) =>
+    request<TrackingNumber>("/numbers/purchase", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateNumber: (id: string, body: Partial<PurchaseNumber> & { is_active?: boolean }) =>
+    request<TrackingNumber>(`/numbers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  releaseNumber: (id: string) =>
+    request<{ id: string }>(`/numbers/${id}`, { method: "DELETE" }),
+
+  recordings: (params: { campaign_id?: string } = {}) => {
+    const q = new URLSearchParams(params as Record<string, string>).toString();
+    return request<Recording[]>(`/recordings${q ? `?${q}` : ""}`);
+  },
+
+  integrations: () => request<Integrations>("/integrations"),
+
+  users: () => request<User[]>("/auth/users"),
+  inviteUser: (body: { email: string; full_name?: string; role: string }) =>
+    request<User>("/auth/users", { method: "POST", body: JSON.stringify(body) }),
+  removeUser: (id: string) =>
+    request<{ id: string }>(`/auth/users/${id}`, { method: "DELETE" }),
+  bulkDeleteLeads: (ids: string[]) =>
+    request<BulkDeleteResult>("/leads/bulk-delete", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
+  bulkDeleteCampaigns: (ids: string[]) =>
+    request<BulkDeleteCampaignsResult>("/campaigns/bulk-delete", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
+  bulkDeleteRecordings: (ids: string[]) =>
+    request<BulkDeleteResult>("/recordings/bulk-delete", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
+  setLeadStatus: (id: string, status: string, note?: string) =>
+    request<Lead>(`/leads/${id}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status, note: note || null }),
+    }),
+};
+
+export type LeadStatus = "new" | "qualified" | "lost";
+
+export interface User {
+  id: string;
+  tenant_id: string;
+  email: string;
+  full_name: string | null;
+  role: string;
+  is_owner?: boolean;
+  is_active?: boolean;
+  avatar_url?: string | null;
+}
+
+export interface PublicConfig {
+  google_client_id: string;
+  password_login_enabled: boolean;
+}
+
+export interface Summary {
+  campaigns: number;
+  mailed: number;
+  leads: number;
+  qualified: number;
+  calls: number;
+  texts: number;
+  response_rate: number | null;
+  qualified_rate: number | null;
+}
+
+export interface CampaignStat {
+  id: string;
+  name: string;
+  list_name: string | null;
+  mailed_at: string | null;
+  mailed_count: number;
+  leads: number;
+  qualified: number;
+  lost: number;
+  calls: number;
+  texts: number;
+  response_rate: number | null;
+  qualified_rate: number | null;
+}
+
+export interface TrackingNumber {
+  id: string;
+  name: string | null;
+  phone_e164: string;
+  destination_e164: string;
+  provider: string;
+  provider_number_id?: string | null;
+  is_active: boolean;
+  whisper_message: string | null;
+  record_calls: boolean;
+  forward_sms: boolean;
+  campaign_id: string | null;
+  campaign_name?: string | null;
+  contact_count?: number;
+}
+
+export interface AvailableNumber {
+  phone_e164: string;
+  friendly: string | null;
+  locality: string | null;
+  region: string | null;
+}
+
+export interface PurchaseNumber {
+  campaign_id: string;
+  phone_e164: string;
+  destination_e164: string;
+  name?: string | null;
+  whisper_message?: string | null;
+  record_calls?: boolean;
+  forward_sms?: boolean;
+}
+
+export interface Integrations {
+  twilio: {
+    configured: boolean;
+    account_sid_masked: string | null;
+    signature_verification: boolean;
+  };
+  public_base_url: string;
+  webhooks: { twilio_voice: string; twilio_sms: string };
+  recording_announcement: string;
+}
+
+export interface BulkDeleteResult {
+  deleted: string[];
+  skipped: string[];
+}
+
+export interface BulkDeleteCampaignsResult {
+  deleted: string[];
+  blocked: string[];
+  blocked_reason: string | null;
+}
+
+export interface Recording {
+  id: string;
+  occurred_at: string;
+  duration_seconds: number | null;
+  was_answered: boolean | null;
+  lead_id: string;
+  phone_e164: string;
+  lead_status: LeadStatus;
+  campaign_id: string;
+  campaign_name: string;
+  tracking_number: string | null;
+  audio_url: string;
+}
+
+export interface Campaign {
+  id: string;
+  name: string;
+  list_name: string | null;
+  mailed_at: string | null;
+  mailed_count: number;
+  notes: string | null;
+  tracking_numbers: TrackingNumber[];
+}
+
+export interface NewCampaign {
+  name: string;
+  list_name?: string | null;
+  mailed_at?: string | null;
+  mailed_count?: number;
+}
+
+export interface NewNumber {
+  phone_e164: string;
+  destination_e164: string;
+  provider?: string;
+}
+
+export interface Lead {
+  id: string;
+  campaign_id: string;
+  campaign_name?: string;
+  phone_e164: string;
+  first_contact_at: string;
+  last_contact_at: string;
+  status: LeadStatus;
+  status_note: string | null;
+  contact_count: number;
+  call_count: number;
+  sms_count: number;
+}
+
+export interface Contact {
+  id: string;
+  kind: "call" | "sms";
+  direction: string;
+  occurred_at: string;
+  duration_seconds: number | null;
+  recording_url: string | null;
+  was_answered: boolean | null;
+  body: string | null;
+}
+
+export interface LeadDetail extends Lead {
+  contacts: Contact[];
+  status_history: {
+    from_status: string | null;
+    to_status: string;
+    note: string | null;
+    changed_at: string;
+    changed_by: string | null;
+  }[];
+}

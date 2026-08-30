@@ -1,0 +1,348 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+/*
+  Tailwind v4 bridge to the VOS token set.
+
+  `@theme inline` matters here: it makes each utility emit `var(--surface-card)`
+  rather than snapshotting the light-mode value at build time. That is what lets
+  [data-theme="dark"] on <html> re-theme the whole app by swapping the variables
+  in tokens.css, with no duplicate dark: classes anywhere in the components.
+*/
+@theme inline {
+  --font-sans: "Geist", "Inter", Arial, "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, "Roboto Mono", Menlo, Monaco,
+    "Courier New", monospace;
+
+  /* ── Surfaces ── */
+  --color-surface-page: var(--surface-page);
+  --color-surface-sidebar: var(--surface-sidebar);
+  --color-surface-card: var(--surface-card);
+  --color-surface-input: var(--surface-input);
+  --color-surface-soft: var(--surface-soft);
+  --color-surface-strong: var(--surface-strong);
+
+  /* ── Legacy component surfaces ── */
+  --color-c-base: var(--c-base);
+  --color-c-deep: var(--c-deep);
+  --color-c-float: var(--c-float);
+  --color-c-raised: var(--c-raised);
+
+  /* ── Accent (achromatic ink) ── */
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-muted: var(--accent-muted);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-accent-border: var(--accent-border);
+  --color-accent-text: var(--accent-text);
+
+  /* ── Text ── */
+  --color-t-primary: var(--t-primary);
+  --color-t-secondary: var(--t-secondary);
+  --color-t-label: var(--t-secondary);
+  --color-t-muted: var(--t-muted);
+  --color-t-placeholder: var(--t-placeholder);
+  --color-t-on-primary: var(--t-on-primary);
+  --color-t-on-dark: var(--t-on-dark);
+
+  /* ── Borders ── */
+  --color-b-subtle: var(--b-subtle);
+  --color-b-medium: var(--b-medium);
+  --color-b-strong: var(--b-strong);
+  --color-b-divider: var(--b-divider);
+
+  /* ── Neutral scale ── */
+  --color-vos-black: var(--vos-black);
+  --color-vos-600: var(--vos-600);
+  --color-vos-500: var(--vos-500);
+  --color-vos-400: var(--vos-400);
+  --color-vos-200: var(--vos-200);
+  --color-vos-50: var(--vos-50);
+
+  /* ── Ink aliases ── */
+  --color-ink: var(--vos-black);
+  --color-ink-primary: var(--btn-primary-bg);
+
+  /* ── Workflow accents ── */
+  --color-ship-red: var(--ship-red);
+  --color-preview-pink: var(--preview-pink);
+  --color-dev-blue: var(--dev-blue);
+  --color-link-blue: var(--link-blue);
+
+  /* ── Badge ── */
+  --color-badge-bg: var(--badge-bg);
+  --color-badge-text: var(--badge-text);
+
+  /* ── Semantic ── */
+  --color-semantic-success: var(--semantic-success);
+  --color-semantic-error: var(--semantic-error);
+  --color-semantic-warning: var(--semantic-warning);
+  --color-semantic-success-bg: var(--semantic-success-bg);
+  --color-semantic-error-bg: var(--semantic-error-bg);
+  --color-semantic-warning-bg: var(--semantic-warning-bg);
+
+  /* ── Shadows (shadow-as-border system) ── */
+  --shadow-border: var(--shadow-border);
+  --shadow-ring: var(--shadow-ring);
+  --shadow-card: var(--shadow-card);
+  --shadow-card-hover: var(--shadow-card-hover);
+  --shadow-glass: var(--shadow-glass);
+  --shadow-soft: var(--shadow-soft);
+  --shadow-accent: var(--shadow-accent);
+  --shadow-focus: var(--focus-ring);
+
+  /* ── Radius ── */
+  --radius-none: 0px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 24px;
+  --radius-pill: 64px;
+  --radius-full: 9999px;
+
+  /* ── Type scale (Geist compression) ── */
+  --text-display-hero: 48px;
+  --text-display-hero--line-height: 1.08;
+  --text-display-hero--font-weight: 600;
+  --text-display-hero--letter-spacing: -2.4px;
+
+  --text-display-xl: 40px;
+  --text-display-xl--line-height: 1.2;
+  --text-display-xl--font-weight: 600;
+  --text-display-xl--letter-spacing: -2.4px;
+
+  --text-display-lg: 32px;
+  --text-display-lg--line-height: 1.25;
+  --text-display-lg--font-weight: 600;
+  --text-display-lg--letter-spacing: -1.28px;
+
+  --text-display-md: 24px;
+  --text-display-md--line-height: 1.33;
+  --text-display-md--font-weight: 600;
+  --text-display-md--letter-spacing: -0.96px;
+
+  --text-display-sm: 20px;
+  --text-display-sm--line-height: 1.4;
+  --text-display-sm--font-weight: 400;
+
+  --text-body-lg: 18px;
+  --text-body-lg--line-height: 1.56;
+  --text-body-lg--font-weight: 400;
+
+  --text-body: 16px;
+  --text-body--line-height: 1.5;
+  --text-body--font-weight: 400;
+
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: 1.43;
+  --text-body-sm--font-weight: 400;
+
+  --text-caption: 12px;
+  --text-caption--line-height: 1.33;
+  --text-caption--font-weight: 500;
+
+  --text-mono-sm: 12px;
+  --text-mono-sm--line-height: 1;
+  --text-mono-sm--font-weight: 500;
+
+  --text-micro: 7px;
+  --text-micro--line-height: 1;
+  --text-micro--font-weight: 700;
+
+  /* ── Tracking ── */
+  --tracking-display-xl: -2.88px;
+  --tracking-display-lg: -2.4px;
+  --tracking-display-md: -1.28px;
+  --tracking-display-sm: -0.96px;
+  --tracking-display-xs: -0.32px;
+  --tracking-editorial: 0px;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background: var(--surface-page);
+    color: var(--t-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Numbers in tables line up only if the digits are the same width. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Global utilities ported from the VOS design system.
+   `.text-accent` / `.bg-accent` / `.border-accent` are deliberately
+   NOT redefined here — Tailwind v4 already generates them from the
+   @theme block above, and a hand-written copy would shadow it.
+   ───────────────────────────────────────────────────────────── */
+
+/* These MUST live in @layer base. Unlayered CSS outranks every layered rule,
+   so an unlayered `h1 { color }` would beat Tailwind's own `.text-white`
+   utility and silently break any heading that sets its own colour or tracking. */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    font-feature-settings: "liga" 1;
+  }
+
+  body {
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.5;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-weight: 600;
+    color: var(--t-primary);
+    letter-spacing: -0.32px;
+    font-feature-settings: "liga" 1;
+  }
+}
+
+/* ── Scrollbars ── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--b-strong);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--vos-400); }
+
+.custom-scrollbar::-webkit-scrollbar { width: 4px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--b-strong);
+  border-radius: 10px;
+}
+
+/* ── Autofill keeps the card surface instead of Chrome's yellow ── */
+html input:-webkit-autofill,
+html input:-webkit-autofill:hover,
+html input:-webkit-autofill:focus,
+html input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 30px var(--surface-card) inset !important;
+  -webkit-text-fill-color: var(--t-primary) !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+/* ── Scan-line shimmer for the login card's top rail ── */
+@keyframes shimmer-slide {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(100%); }
+}
+.accent-bar {
+  position: relative;
+  overflow: hidden;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  background-size: 200% 100%;
+}
+.accent-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.6) 50%, transparent 100%);
+  animation: shimmer-slide 2.4s ease-in-out infinite;
+}
+
+/* ── Mono uppercase micro-label ── */
+.mono-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-feature-settings: "liga" 1, "tnum" 1;
+  color: var(--t-muted);
+}
+
+/* ── Frosted panel over any background ── */
+.glass-panel {
+  background: var(--glass-card-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-card-border);
+  box-shadow: var(--shadow-glass);
+}
+
+.focus-accent:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ── Pulsing status dot ── */
+@keyframes status-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%      { opacity: 0.6; transform: scale(0.85); }
+}
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--semantic-success);
+  animation: status-pulse 2s ease-in-out infinite;
+}
+
+/* ── Skeleton shimmer ── */
+@keyframes skeleton-wave {
+  0%   { background-position: -400px 0; }
+  100% { background-position:  400px 0; }
+}
+.skeleton {
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-soft) 25%,
+    var(--surface-card) 50%,
+    var(--surface-soft) 75%
+  );
+  background-size: 800px 100%;
+  animation: skeleton-wave 1.6s ease-in-out infinite;
+}
+
+/* ── CSS-only stagger: 55ms per child ── */
+.stagger-children > * {
+  animation: fade-in 0.35s var(--ease-out) both;
+}
+.stagger-children > *:nth-child(1) { animation-delay: 0ms; }
+.stagger-children > *:nth-child(2) { animation-delay: 55ms; }
+.stagger-children > *:nth-child(3) { animation-delay: 110ms; }
+.stagger-children > *:nth-child(4) { animation-delay: 165ms; }
+.stagger-children > *:nth-child(5) { animation-delay: 220ms; }
+.stagger-children > *:nth-child(6) { animation-delay: 275ms; }
+
+@keyframes num-flip {
+  from { transform: translateY(8px); opacity: 0; }
+  to   { transform: translateY(0);   opacity: 1; }
+}
+.num-flip { animation: num-flip 0.22s var(--ease-out) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .accent-bar::after,
+  .status-dot,
+  .skeleton,
+  .stagger-children > * {
+    animation: none !important;
+  }
+}
