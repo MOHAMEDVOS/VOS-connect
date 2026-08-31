@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { getToken } from "../api";
 import { Spinner } from "./ui/Spinner";
 
+const BAR_COUNT = 32;
+
 /** Plays a recording served from our own authenticated endpoint.
  *
  *  A plain <audio src> cannot send an Authorization header, so the file is
@@ -16,10 +18,18 @@ export default function AudioPlayer({ url }: { url: string }) {
   const objectUrl = useRef<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement>(null);
-  const barRef = useRef<HTMLDivElement>(null);
+  const waveRef = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [duration, setDuration] = useState(0);
   const [current, setCurrent] = useState(0);
+
+  // A real waveform needs decoding the audio into samples; this fakes the
+  // shape instead so playback can start immediately. Generated once so it
+  // doesn't reshuffle on every re-render.
+  const [bars] = useState(() =>
+    Array.from({ length: BAR_COUNT }, () => 18 + Math.random() * 82)
+  );
 
   useEffect(
     () => () => {
@@ -53,11 +63,18 @@ export default function AudioPlayer({ url }: { url: string }) {
     else audio.play();
   }
 
+  function toggleMute() {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.muted = !audio.muted;
+    setMuted(audio.muted);
+  }
+
   function seek(clientX: number) {
     const audio = audioRef.current;
-    const bar = barRef.current;
-    if (!audio || !bar || !duration) return;
-    const rect = bar.getBoundingClientRect();
+    const wave = waveRef.current;
+    if (!audio || !wave || !duration) return;
+    const rect = wave.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
     audio.currentTime = ratio * duration;
   }
@@ -69,23 +86,24 @@ export default function AudioPlayer({ url }: { url: string }) {
       <button
         onClick={load}
         disabled={loading}
-        className="flex items-center gap-2 rounded-full border border-b-subtle bg-surface-card px-3 py-1.5 text-xs font-medium text-t-secondary transition-colors hover:bg-[var(--hover-overlay)] disabled:opacity-50"
+        className="flex items-center gap-2.5 rounded-2xl border border-b-subtle bg-surface-card px-3 py-2 text-xs font-medium text-t-secondary transition-colors hover:bg-[var(--hover-overlay)] disabled:opacity-50"
       >
         {loading ? (
           <Spinner size="sm" />
         ) : (
-          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-accent text-[8px] text-[var(--t-on-primary)]">
-            ▶
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-t-primary">
+            <PlayIcon />
           </span>
         )}
         {loading ? "Loading…" : "Play recording"}
       </button>
     );
 
-  const pct = duration ? (current / duration) * 100 : 0;
+  const progress = duration ? current / duration : 0;
+  const playedBars = Math.round(progress * BAR_COUNT);
 
   return (
-    <div className="flex w-full max-w-xs items-center gap-2.5 rounded-full border border-b-subtle bg-surface-card py-1.5 pl-1.5 pr-3">
+    <div className="flex w-full min-w-[220px] items-center gap-3 rounded-2xl border border-b-subtle bg-surface-card px-3 py-2.5">
       <audio
         ref={audioRef}
         src={src}
@@ -101,38 +119,42 @@ export default function AudioPlayer({ url }: { url: string }) {
       <button
         onClick={togglePlay}
         aria-label={playing ? "Pause" : "Play"}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-[var(--t-on-primary)] shadow-[var(--shadow-accent)] transition-colors hover:bg-[var(--accent-hover)]"
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-t-primary transition-transform hover:scale-105"
       >
-        {playing ? (
-          <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
-            <rect x="0.5" width="3" height="10" rx="1" />
-            <rect x="6.5" width="3" height="10" rx="1" />
-          </svg>
-        ) : (
-          <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
-            <path d="M0.5 0.6a0.6 0.6 0 0 1 0.92-0.51l8 4.4a0.6 0.6 0 0 1 0 1.02l-8 4.4A0.6 0.6 0 0 1 0.5 9.4z" />
-          </svg>
-        )}
+        {playing ? <PauseIcon /> : <PlayIcon />}
       </button>
 
-      <div
-        ref={barRef}
-        onClick={(e) => seek(e.clientX)}
-        className="group relative h-1.5 flex-1 cursor-pointer rounded-full bg-[var(--surface-soft)]"
-      >
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div
-          className="absolute inset-y-0 left-0 rounded-full bg-accent"
-          style={{ width: `${pct}%` }}
-        />
-        <div
-          className="absolute top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full bg-accent opacity-0 shadow-sm transition-opacity group-hover:opacity-100"
-          style={{ left: `calc(${pct}% - 5px)` }}
-        />
-      </div>
+          ref={waveRef}
+          onClick={(e) => seek(e.clientX)}
+          className="grid h-8 cursor-pointer grid-flow-col items-end gap-[2px]"
+          style={{ gridAutoColumns: "1fr" }}
+        >
+          {bars.map((h, i) => (
+            <div
+              key={i}
+              style={{ height: `${h}%` }}
+              className={`rounded-full transition-colors ${
+                i < playedBars ? "bg-t-primary" : "bg-[var(--surface-soft)]"
+              }`}
+            />
+          ))}
+        </div>
 
-      <span className="shrink-0 text-[10px] tabular-nums text-t-muted">
-        {fmtTime(current)} / {fmtTime(duration)}
-      </span>
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] tabular-nums text-t-muted">
+            {fmtTime(current)} / {fmtTime(duration)}
+          </span>
+          <button
+            onClick={toggleMute}
+            aria-label={muted ? "Unmute" : "Mute"}
+            className="text-t-muted transition-colors hover:text-t-primary"
+          >
+            {muted ? <SpeakerMutedIcon /> : <SpeakerIcon />}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -142,4 +164,39 @@ function fmtTime(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+function PlayIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 10 10" fill="var(--surface-page)">
+      <path d="M0.5 0.6a0.6 0.6 0 0 1 0.92-0.51l8 4.4a0.6 0.6 0 0 1 0 1.02l-8 4.4A0.6 0.6 0 0 1 0.5 9.4z" />
+    </svg>
+  );
+}
+
+function PauseIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 10 10" fill="var(--surface-page)">
+      <rect x="0.5" width="3" height="10" rx="1" />
+      <rect x="6.5" width="3" height="10" rx="1" />
+    </svg>
+  );
+}
+
+function SpeakerIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+      <path d="M2 6h2.5L8 3v10L4.5 10H2z" strokeLinejoin="round" />
+      <path d="M11 5.5a4 4 0 0 1 0 5M13 3.5a7 7 0 0 1 0 9" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function SpeakerMutedIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+      <path d="M2 6h2.5L8 3v10L4.5 10H2z" strokeLinejoin="round" />
+      <path d="M11.5 6.5l3 3M14.5 6.5l-3 3" strokeLinecap="round" />
+    </svg>
+  );
 }
