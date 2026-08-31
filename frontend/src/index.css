@@ -291,6 +291,16 @@ html input:-webkit-autofill:active {
   box-shadow: var(--focus-ring);
 }
 
+/* ── Waveform bar pulse while a recording plays (ported from vos-tool's CustomAudioPlayer) ── */
+@keyframes waveform-pulse {
+  0%, 100% { transform: scaleY(1); }
+  50%       { transform: scaleY(1.3); }
+}
+.animate-waveform-pulse {
+  animation: waveform-pulse 1.5s ease-in-out infinite;
+  transform-origin: center;
+}
+
 /* ── Pulsing status dot ── */
 @keyframes status-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
