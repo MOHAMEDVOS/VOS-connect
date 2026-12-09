@@ -8,15 +8,35 @@ log = logging.getLogger(__name__)
 _API = "https://api.twilio.com/2010-04-01"
 
 
-async def send_sms(*, from_e164: str, to_e164: str, body: str) -> str | None:
-    """Send a message via Twilio. Returns the message SID, or None on failure.
+def webhook_url(path: str) -> str:
+    """Absolute URL for a path on this server -- what a carrier calls back to."""
+    return get_settings().public_base_url.rstrip("/") + path
 
-    Relay failures are logged rather than raised: the lead is already recorded
-    by this point, and a webhook that errors out just makes Twilio retry the
-    whole thing, which would re-relay the message to the client.
-    """
+
+async def fetch_recording(recording_url: str) -> httpx.Response:
+    """Fetch a call recording from the carrier, authenticated if it's Twilio's own."""
     settings = get_settings()
-    if not (settings.twilio_account_sid and settings.twilio_auth_token):
+    auth = (
+        (settings.twilio_account_sid, settings.twilio_auth_token)
+        if settings.twilio_account_sid and "twilio.com" in recording_url
+        else None
+    )
+    url = recording_url if recording_url.endswith(".mp3") else f"{recording_url}.mp3"
+    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+        return await client.get(url, auth=auth)
+
+
+def is_configured() -> bool:
+    s = get_settings()
+    return bool(s.twilio_account_sid and s.twilio_auth_token)
+
+
+async def send_sms(*, from_e164: str, to_e164: str, body: str) -> str | None:
+    """Send via Twilio, returning the SID or None. Logs failures rather than
+    raising -- the lead is already recorded, and an error here would make
+    Twilio retry the whole webhook and re-relay the message."""
+    settings = get_settings()
+    if not is_configured():
         log.warning("twilio credentials not configured; skipping relay to %s", to_e164)
         return None
 
@@ -47,7 +67,7 @@ class TwilioError(Exception):
 
 def _creds() -> tuple[str, str]:
     s = get_settings()
-    if not (s.twilio_account_sid and s.twilio_auth_token):
+    if not is_configured():
         raise TwilioNotConfigured(
             "Twilio is not connected. Set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN "
             "in the server environment, then restart. Settings → Integrations shows "
@@ -97,25 +117,17 @@ async def search_available_numbers(
 async def buy_number(*, phone_e164: str, label: str) -> tuple[str, bool]:
     """Attach a number to this app and point its webhooks here in one call.
 
-    Setting VoiceUrl/SmsUrl here is the whole reason this exists -- otherwise
-    every new number needs someone to paste two URLs into the Twilio console,
-    and a number with unset webhooks fails silently on the first real call.
-
-    Some numbers are already ours before this is ever called -- a trial
-    account's free number, or one bought outside this app -- and Twilio's
-    purchase endpoint rejects buying a number you already own. So this checks
-    first: already-owned numbers get their webhooks updated in place instead.
-    Returns (provider_number_id, already_owned) -- the caller needs to know
-    which, so a failed DB insert afterward only releases numbers this call
-    actually purchased, not ones that were pre-existing.
+    A number can already be ours (trial freebie, bought outside this app) --
+    Twilio rejects buying one you own, so this updates its webhooks in place
+    instead. Returns (provider_number_id, already_owned): the caller needs to
+    know which, so a failed DB insert only releases numbers it just bought.
     """
     sid, token = _creds()
-    base = get_settings().public_base_url.rstrip("/")
     webhook_fields = {
         "FriendlyName": label[:64],
-        "VoiceUrl": f"{base}/webhooks/twilio/voice",
+        "VoiceUrl": webhook_url("/webhooks/twilio/voice"),
         "VoiceMethod": "POST",
-        "SmsUrl": f"{base}/webhooks/twilio/sms",
+        "SmsUrl": webhook_url("/webhooks/twilio/sms"),
         "SmsMethod": "POST",
     }
 

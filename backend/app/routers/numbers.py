@@ -9,11 +9,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.db import tenant_tx
+from app.db import build_set_clause, tenant_tx
 from app.models.schemas import NumberUpdate, PurchaseNumberRequest
 from app.services import twilio_client
 from app.services.auth_dep import CurrentUser, current_user, require_admin
-from app.services.phone import to_e164
 from app.services.responses import ok
 
 router = APIRouter(prefix="/api/numbers", tags=["numbers"])
@@ -36,11 +35,7 @@ async def list_numbers(user: CurrentUser = Depends(current_user)):
             ORDER BY n.created_at DESC
             """
         )
-    return ok([
-        dict(r)
-        | {"id": str(r["id"]), "campaign_id": str(r["campaign_id"]) if r["campaign_id"] else None}
-        for r in rows
-    ])
+    return ok([dict(r) for r in rows])
 
 
 @router.get("/available")
@@ -50,14 +45,9 @@ async def search_available(
     _: CurrentUser = Depends(require_admin),
 ):
     """Numbers you could buy right now. Voice + SMS capable only."""
-    try:
-        return ok(await twilio_client.search_available_numbers(
-            area_code=area_code, contains=contains
-        ))
-    except twilio_client.TwilioNotConfigured as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
-    except twilio_client.TwilioError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    return ok(await twilio_client.search_available_numbers(
+        area_code=area_code, contains=contains
+    ))
 
 
 @router.post("/purchase", status_code=status.HTTP_201_CREATED)
@@ -70,11 +60,6 @@ async def purchase(
     successful purchase we would be paying for a number we do not know about,
     so a failure here releases it back rather than leaking the rental.
     """
-    phone = to_e164(payload.phone_e164)
-    destination = to_e164(payload.destination_e164)
-    if not phone or not destination:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid phone number")
-
     async with tenant_tx(user.tenant_id) as conn:
         campaign = await conn.fetchrow(
             "SELECT id, name FROM campaigns WHERE id = $1", payload.campaign_id
@@ -83,14 +68,9 @@ async def purchase(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Campaign not found")
 
     label = payload.name or f"{campaign['name']} tracking"
-    try:
-        provider_number_id, already_owned = await twilio_client.buy_number(
-            phone_e164=phone, label=label
-        )
-    except twilio_client.TwilioNotConfigured as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
-    except twilio_client.TwilioError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    provider_number_id, already_owned = await twilio_client.buy_number(
+        phone_e164=payload.phone_e164, label=label
+    )
 
     try:
         async with tenant_tx(user.tenant_id) as conn:
@@ -104,7 +84,8 @@ async def purchase(
                 RETURNING id, name, phone_e164, destination_e164, provider,
                           is_active, whisper_message, record_calls, forward_sms
                 """,
-                user.tenant_id, payload.campaign_id, label, phone, destination,
+                user.tenant_id, payload.campaign_id, label,
+                payload.phone_e164, payload.destination_e164,
                 provider_number_id, payload.whisper_message,
                 payload.record_calls, payload.forward_sms,
             )
@@ -116,7 +97,7 @@ async def purchase(
             await twilio_client.release_number(provider_number_id)
         raise
 
-    return ok(dict(row) | {"id": str(row["id"])})
+    return ok(dict(row))
 
 
 @router.patch("/{number_id}")
@@ -124,15 +105,10 @@ async def update_number(
     number_id: UUID, payload: NumberUpdate, user: CurrentUser = Depends(require_admin)
 ):
     fields = payload.model_dump(exclude_unset=True)
-    if "destination_e164" in fields:
-        dest = to_e164(fields["destination_e164"])
-        if not dest:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid destination number")
-        fields["destination_e164"] = dest
     if not fields:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No fields to update")
 
-    sets = ", ".join(f"{k} = ${i + 2}" for i, k in enumerate(fields))
+    sets = build_set_clause(fields)
     async with tenant_tx(user.tenant_id) as conn:
         row = await conn.fetchrow(
             f"""UPDATE tracking_numbers SET {sets} WHERE id = $1
@@ -142,11 +118,7 @@ async def update_number(
         )
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Number not found")
-    return ok(
-        dict(row)
-        | {"id": str(row["id"]),
-           "campaign_id": str(row["campaign_id"]) if row["campaign_id"] else None}
-    )
+    return ok(dict(row))
 
 
 @router.delete("/{number_id}")
@@ -175,4 +147,4 @@ async def release(number_id: UUID, user: CurrentUser = Depends(require_admin)):
         await conn.execute(
             "UPDATE tracking_numbers SET is_active = false WHERE id = $1", number_id
         )
-    return ok({"id": str(number_id), "is_active": False})
+    return ok({"id": number_id, "is_active": False})

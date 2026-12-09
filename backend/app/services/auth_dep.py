@@ -5,7 +5,14 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.config import get_settings
 from app.services.security import decode_access_token
+
+
+def is_owner_email(email: str) -> bool:
+    """The one account named by OWNER_EMAIL -- checked against server config,
+    not a database role, so it can't be granted by editing a row or a JWT."""
+    return email.lower() == get_settings().owner_email.lower()
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -45,13 +52,8 @@ async def require_admin(user: CurrentUser = Depends(current_user)) -> CurrentUse
 
 
 async def require_owner(user: CurrentUser = Depends(current_user)) -> CurrentUser:
-    """Gate for Settings -> Team. Not a role -- one specific email, checked
-    against the server's own config so it cannot be changed by editing a
-    database row or forging a JWT with a different role.
-    """
-    from app.config import get_settings
-
-    if user.email.lower() != get_settings().owner_email.lower():
+    """Gate for Settings -> Team: the one owner account, not a role."""
+    if not is_owner_email(user.email):
         # 404, not 403 -- a non-owner should not learn that a team-management
         # feature exists at all.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { getToken } from "../api";
+import { fmtDuration } from "./ui";
 import { Spinner } from "./ui/Spinner";
 
 const BAR_COUNT = 60;
@@ -188,8 +189,5 @@ export default function AudioPlayer({ url }: { url: string }) {
 }
 
 function fmtTime(seconds: number): string {
-  if (!Number.isFinite(seconds)) return "0:00";
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${m}:${s.toString().padStart(2, "0")}`;
+  return Number.isFinite(seconds) ? fmtDuration(Math.floor(seconds)) : "0:00";
 }

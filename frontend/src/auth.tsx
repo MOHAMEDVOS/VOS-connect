@@ -5,7 +5,6 @@ import { api, getToken, setToken, type User } from "./api";
 interface AuthState {
   user: User | null;
   ready: boolean;
-  login: (email: string, password: string) => Promise<void>;
   loginWithGoogle: (credential: string) => Promise<void>;
   logout: () => void;
 }
@@ -30,12 +29,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setReady(true));
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await api.login(email, password);
-    setToken(res.token);
-    setUser(res.user);
-  }, []);
-
   const loginWithGoogle = useCallback(async (credential: string) => {
     const res = await api.loginWithGoogle(credential);
     setToken(res.token);
@@ -48,7 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <Ctx.Provider value={{ user, ready, login, loginWithGoogle, logout }}>
+    <Ctx.Provider value={{ user, ready, loginWithGoogle, logout }}>
       {children}
     </Ctx.Provider>
   );

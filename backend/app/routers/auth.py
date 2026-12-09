@@ -5,9 +5,9 @@ from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 
 from app.config import get_settings
-from app.db import tenant_tx, unscoped_tx
+from app.db import set_tenant, tenant_tx, unscoped_tx
 from app.models.schemas import GoogleLoginRequest, InviteUserRequest, LoginRequest
-from app.services.auth_dep import CurrentUser, current_user, require_owner
+from app.services.auth_dep import CurrentUser, current_user, is_owner_email, require_owner
 from app.services.responses import ok
 from app.services.security import create_access_token, hash_password, verify_password
 
@@ -16,17 +16,28 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 _google_request = google_requests.Request()
 
 
+def _signed_in(row, *, email: str, avatar_url: str | None) -> dict:
+    """The {token, user} shape every sign-in path returns."""
+    token = create_access_token(row["id"], row["tenant_id"], row["role"], email)
+    return ok({
+        "token": token,
+        "user": {
+            "id": row["id"],
+            "tenant_id": row["tenant_id"],
+            "email": row["email"],
+            "full_name": row["full_name"],
+            "role": row["role"],
+            "is_owner": is_owner_email(email),
+            "avatar_url": avatar_url,
+        },
+    })
+
+
 @router.post("/google")
 async def google_login(payload: GoogleLoginRequest):
-    """Sign-in with Google is the only way in. Three cases on a verified token:
-
-    1. Someone already invited this email (or it's already linked) -> sign in.
-    2. Nobody exists yet and this is the owner's own email -> bootstrap a new
-       tenant for them. This is what makes the very first sign-in work with an
-       empty database.
-    3. Anyone else with no invitation -> rejected. Google proves who they are,
-       not that they are allowed in; that still requires an invite from you.
-    """
+    """Verified Google token: sign in if invited, bootstrap a tenant for the
+    owner's first sign-in, otherwise reject -- Google proves identity, not
+    that an invite exists."""
     settings = get_settings()
     if not settings.google_client_id:
         raise HTTPException(
@@ -46,7 +57,6 @@ async def google_login(payload: GoogleLoginRequest):
 
     email = claims["email"]
     google_sub = claims["sub"]
-    is_owner_email = email.lower() == settings.owner_email.lower()
 
     async with unscoped_tx() as conn:
         row = await conn.fetchrow(
@@ -54,7 +64,7 @@ async def google_login(payload: GoogleLoginRequest):
         )
 
         if row is None:
-            if not is_owner_email:
+            if not is_owner_email(email):
                 raise HTTPException(
                     status.HTTP_403_FORBIDDEN,
                     "This Google account has not been added. Ask the account owner to invite you.",
@@ -68,29 +78,17 @@ async def google_login(payload: GoogleLoginRequest):
                 email.split("@")[0].lower().replace(".", "-")[:60],
                 email, claims.get("name"), google_sub, claims.get("picture"),
             )
-            await conn.execute("SELECT set_config('app.tenant_id', $1, true)", str(row["tenant_id"]))
+            await set_tenant(conn, row["tenant_id"])
         else:
             if not row["is_active"]:
                 raise HTTPException(status.HTTP_403_FORBIDDEN, "Account is disabled")
-            await conn.execute("SELECT set_config('app.tenant_id', $1, true)", str(row["tenant_id"]))
+            await set_tenant(conn, row["tenant_id"])
             await conn.execute(
                 "SELECT link_google_account($1, $2, $3)",
                 row["id"], google_sub, claims.get("picture"),
             )
 
-    token = create_access_token(row["id"], row["tenant_id"], row["role"], email)
-    return ok({
-        "token": token,
-        "user": {
-            "id": str(row["id"]),
-            "tenant_id": str(row["tenant_id"]),
-            "email": row["email"],
-            "full_name": row["full_name"],
-            "role": row["role"],
-            "is_owner": email.lower() == settings.owner_email.lower(),
-            "avatar_url": row["avatar_url"],
-        },
-    })
+    return _signed_in(row, email=email, avatar_url=row["avatar_url"])
 
 
 @router.post("/login")
@@ -110,20 +108,8 @@ async def login(payload: LoginRequest):
     if not row["is_active"]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Account is disabled")
 
-    token = create_access_token(row["id"], row["tenant_id"], row["role"], row["email"])
-    return ok({
-        "token": token,
-        "user": {
-            "id": str(row["id"]),
-            "tenant_id": str(row["tenant_id"]),
-            "email": row["email"],
-            "full_name": row["full_name"],
-            "role": row["role"],
-            "is_owner": row["email"].lower() == get_settings().owner_email.lower(),
-            # Password sign-in is dev/test only and never carries a Google picture.
-            "avatar_url": None,
-        },
-    })
+    # Password sign-in is dev/test only and never carries a Google picture.
+    return _signed_in(row, email=row["email"], avatar_url=None)
 
 
 @router.get("/me")
@@ -136,11 +122,7 @@ async def me(user: CurrentUser = Depends(current_user)):
         )
     if row is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User no longer exists")
-    is_owner = row["email"].lower() == get_settings().owner_email.lower()
-    return ok(
-        dict(row)
-        | {"id": str(row["id"]), "tenant_id": str(row["tenant_id"]), "is_owner": is_owner}
-    )
+    return ok(dict(row) | {"is_owner": is_owner_email(row["email"])})
 
 
 # ---------------------------------------------------------------- team
@@ -191,7 +173,7 @@ async def invite_user(payload: InviteUserRequest, user: CurrentUser = Depends(re
                 """,
                 user.tenant_id, payload.email, pw_hash, payload.full_name, payload.role,
             )
-    return ok(dict(row) | {"id": str(row["id"]), "tenant_id": str(row["tenant_id"])})
+    return ok(dict(row))
 
 
 @router.get("/users")
@@ -203,7 +185,7 @@ async def list_users(user: CurrentUser = Depends(require_owner)):
             FROM users WHERE is_active ORDER BY created_at
             """
         )
-    return ok([dict(r) | {"id": str(r["id"])} for r in rows])
+    return ok([dict(r) for r in rows])
 
 
 @router.delete("/users/{user_id}")
@@ -219,4 +201,4 @@ async def remove_user(user_id: UUID, user: CurrentUser = Depends(require_owner))
         )
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
-    return ok({"id": str(user_id), "is_active": False})
+    return ok({"id": user_id, "is_active": False})

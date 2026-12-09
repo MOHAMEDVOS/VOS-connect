@@ -1,14 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-/**
- * UI state persisted under the same `vos-ui` key and `{ state: {...} }` shape
- * the pre-paint script in index.html reads.
- *
- * That script runs before React mounts and stamps [data-theme] on <html>, so
- * the page never flashes the wrong palette on load. Keeping this shape in sync
- * with the script is the whole contract; changing one without the other brings
- * the flash back.
- */
+/** Persisted under the same `vos-ui` key and shape index.html's pre-paint
+ *  script reads -- keep both in sync or the no-flash boot breaks. */
 
 export type Theme = "light" | "dark";
 

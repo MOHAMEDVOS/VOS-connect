@@ -1,23 +1,13 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type CampaignStat, type Summary } from "../api";
-import { Card, Empty, ErrorNote, Rate, Spinner, STAGE, Td, Th } from "../components/ui";
+import { api, type CampaignStat } from "../api";
+import { useLoad } from "../hooks/useLoad";
+import { Card, Empty, ErrorNote, Rate, Spinner, STAGE, Td, Th, fmtPct } from "../components/ui";
 
-/** Compact per-campaign funnel: three columns (Contacted, Qualified, Lost),
- *  scaled to the tallest. Mailed is left out of the chart on purpose -- it's
- *  usually 10-100x the others, so on a shared scale it would flatten the bars
- *  that actually matter into invisibility. Response rate (mailed's role) is a
- *  text stat above the chart instead.
- *
- *  Qualified and Lost aren't sequential funnel stages -- they're the two ways
- *  a contacted lead gets triaged, so Lost uses the reserved status red rather
- *  than a step of the funnel's blue ramp; a lead not yet triaged is neither.
- *
- *  There is no "converted" stage: this app has no way to know whether a deal
- *  actually closed -- that lives in the client's own CRM. Tracking it here
- *  would just be a field nobody keeps current. */
+/** Mailed is excluded from the chart -- at 10-100x the other values it would
+ *  flatten them on a shared scale. Lost uses the reserved status red, not the
+ *  funnel ramp, since it's a triage outcome, not a funnel step. */
 function MiniFunnelChart({ stat }: { stat: CampaignStat }) {
-  const pct = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(1)}%`);
   const lostRate = stat.leads > 0 ? stat.lost / stat.leads : null;
   const bars = [
     { label: "Contacted", value: stat.leads, color: "var(--chart-primary)" },
@@ -31,7 +21,7 @@ function MiniFunnelChart({ stat }: { stat: CampaignStat }) {
     <div>
       <div className="mono-label">Response rate</div>
       <div className="tabular mt-1 text-[28px] font-semibold leading-none text-t-primary">
-        {pct(stat.response_rate)}
+        {fmtPct(stat.response_rate)}
       </div>
       <div className="tabular mt-1 text-[12px] text-t-muted">
         {stat.leads.toLocaleString()} of {stat.mailed_count.toLocaleString()} mailed
@@ -64,11 +54,11 @@ function MiniFunnelChart({ stat }: { stat: CampaignStat }) {
       <div className="mt-5 flex flex-col gap-2 border-t border-b-divider pt-4">
         <div className="flex items-center justify-between text-[13px]">
           <span className="text-t-muted">Qualified rate</span>
-          <span className="tabular font-medium text-t-primary">{pct(stat.qualified_rate)}</span>
+          <span className="tabular font-medium text-t-primary">{fmtPct(stat.qualified_rate)}</span>
         </div>
         <div className="flex items-center justify-between text-[13px]">
           <span className="text-t-muted">Lost rate</span>
-          <span className="tabular font-medium text-[var(--chart-negative)]">{pct(lostRate)}</span>
+          <span className="tabular font-medium text-[var(--chart-negative)]">{fmtPct(lostRate)}</span>
         </div>
       </div>
     </div>
@@ -76,25 +66,18 @@ function MiniFunnelChart({ stat }: { stat: CampaignStat }) {
 }
 
 export default function Campaigns() {
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [rows, setRows] = useState<CampaignStat[] | null>(null);
   const [selectedId, setSelectedId] = useState<string>("");
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    Promise.all([api.summary(), api.campaignStats()])
-      .then(([s, r]) => {
-        setSummary(s);
-        setRows(r);
-        if (r.length > 0) setSelectedId(r[0].id);
-      })
-      .catch((e) => setError(e.message));
-  }, []);
+  const { data, error } = useLoad(
+    () => Promise.all([api.summary(), api.campaignStats()]),
+    []
+  );
+  const [summary, rows] = data ?? [null, null];
 
   if (error) return <div><ErrorNote message={error} /></div>;
   if (!summary || !rows) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;
 
-  const selected = rows.find((c) => c.id === selectedId) ?? rows[0];
+  const activeId = selectedId || rows[0]?.id || "";
+  const selected = rows.find((c) => c.id === activeId) ?? rows[0];
 
   return (
     <div className="flex flex-col gap-8">
@@ -130,7 +113,7 @@ export default function Campaigns() {
                       key={c.id}
                       onClick={() => setSelectedId(c.id)}
                       className={`cursor-pointer transition-colors hover:bg-[var(--hover-overlay)] ${
-                        c.id === selectedId ? "bg-[var(--accent-muted)]" : ""
+                        c.id === activeId ? "bg-[var(--accent-muted)]" : ""
                       }`}
                     >
                       <Td>
@@ -162,7 +145,7 @@ export default function Campaigns() {
             <label className="flex flex-col gap-1.5">
               <span className="mono-label">Viewing</span>
               <select
-                value={selectedId}
+                value={activeId}
                 onChange={(e) => setSelectedId(e.target.value)}
                 className="rounded-md border border-b-subtle bg-surface-input px-2.5 py-2 text-[13px] font-medium text-t-primary outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]"
               >

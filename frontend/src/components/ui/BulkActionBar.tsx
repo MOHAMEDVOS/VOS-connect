@@ -11,9 +11,7 @@ interface Props {
   noun: string;
 }
 
-/** Floating action bar for a checkbox selection. Only occasional/rare per the
- *  animate skill's frequency gate, so the entrance motion is warranted here
- *  in a way it wouldn't be on something clicked constantly. */
+/** Floating action bar for a checkbox selection. */
 export function BulkActionBar({ count, onClear, onDelete, deleting, noun }: Props) {
   return (
     <AnimatePresence>

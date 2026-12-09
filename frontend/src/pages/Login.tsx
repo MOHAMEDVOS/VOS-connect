@@ -157,7 +157,6 @@ export default function Login() {
   const authSectionRef = useRef<HTMLDivElement>(null);
   const glowRingRef = useRef<HTMLDivElement>(null);
   const googleButtonRef = useRef<HTMLDivElement>(null);
-  const brandPanelRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -382,7 +381,6 @@ export default function Login() {
             >
               {/* Branding panel */}
               <div
-                ref={brandPanelRef}
                 onMouseMove={handleSpotlightMove}
                 onMouseLeave={handleSpotlightLeave}
                 className="relative md:w-[58%] px-8 py-10 md:px-12 md:py-14 flex flex-col justify-end bg-[#050b18]"
@@ -596,12 +594,9 @@ export default function Login() {
           transition: opacity 0.25s ease;
         }
 
-        @keyframes cursor-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
-        .cursor-blink { animation: cursor-blink 1.1s step-end infinite; }
         *:focus-visible { outline: 1px solid white !important; outline-offset: 4px !important; }
         @media (prefers-reduced-motion: reduce) {
           .aurora-a, .aurora-b, .aurora-c, .dot-grid, .particle { animation: none; }
-          .cursor-blink { animation: none; }
         }
       `,
         }}

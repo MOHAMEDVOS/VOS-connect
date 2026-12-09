@@ -1,20 +1,9 @@
-"""Campaign performance -- the reason the tracking numbers exist.
-
-Rate definitions, stated once so the dashboard and any exported report agree:
-
-* **response rate**  = homeowners who made contact / homeowners mailed.
-  The denominator is `campaigns.mailed_count`, entered when the campaign is set
-  up. Without it there is no rate, only a raw count.
-* **qualified rate** = leads qualified / leads who made contact.
-
-There is no conversion/close tracking here. That data lives outside this
-system (the client's own CRM or pipeline), so a "converted" status would be a
-field nobody keeps current -- worse than not having it.
-"""
+"""Response rate = leads / campaigns.mailed_count. Qualified rate = qualified / leads.
+No conversion tracking -- that lives in the client's own CRM."""
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.db import tenant_tx
 from app.services.auth_dep import CurrentUser, current_user
@@ -38,12 +27,16 @@ _CAMPAIGN_STATS = """
 """
 
 
+def _rates(*, leads: int, qualified: int, mailed: int) -> dict:
+    return {
+        "response_rate": round(leads / mailed, 4) if mailed else None,
+        "qualified_rate": round(qualified / leads, 4) if leads else None,
+    }
+
+
 def _with_rates(row) -> dict:
-    d = dict(row) | {"id": str(row["id"])}
-    leads, mailed = d["leads"], d["mailed_count"]
-    d["response_rate"] = round(leads / mailed, 4) if mailed else None
-    d["qualified_rate"] = round(d["qualified"] / leads, 4) if leads else None
-    return d
+    d = dict(row)
+    return d | _rates(leads=d["leads"], qualified=d["qualified"], mailed=d["mailed_count"])
 
 
 @router.get("/campaigns")
@@ -59,7 +52,9 @@ async def one_campaign_stats(campaign_id: UUID, user: CurrentUser = Depends(curr
         row = await conn.fetchrow(
             _CAMPAIGN_STATS.format(where="WHERE c.id = $1"), campaign_id
         )
-    return ok(_with_rates(row) if row else None)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Campaign not found")
+    return ok(_with_rates(row))
 
 
 @router.get("/summary")
@@ -78,6 +73,4 @@ async def summary(user: CurrentUser = Depends(current_user)):
             """
         )
     d = dict(row)
-    d["response_rate"] = round(d["leads"] / d["mailed"], 4) if d["mailed"] else None
-    d["qualified_rate"] = round(d["qualified"] / d["leads"], 4) if d["leads"] else None
-    return ok(d)
+    return ok(d | _rates(leads=d["leads"], qualified=d["qualified"], mailed=d["mailed"]))

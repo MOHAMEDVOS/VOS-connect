@@ -24,13 +24,7 @@ async def init_pool() -> asyncpg.Pool:
 
 
 async def assert_isolation_enforced() -> None:
-    """Refuse to start if row-level security is not actually protecting us.
-
-    A misconfigured deploy -- connecting as the table owner, or migration 002
-    never applied -- disables tenant isolation *silently*: no error, queries just
-    quietly return everyone's rows. So we check it rather than assume it. With no
-    app.tenant_id set, a tenant table must return zero rows.
-    """
+    """Refuse to start if RLS isn't enforced -- a misconfigured deploy fails silently otherwise."""
     async with get_pool().acquire() as conn:
         visible = await conn.fetchval("SELECT count(*) FROM leads")
         is_super = await conn.fetchval(
@@ -62,18 +56,17 @@ def get_pool() -> asyncpg.Pool:
     return _pool
 
 
+async def set_tenant(conn: asyncpg.Connection, tenant_id: UUID) -> None:
+    """Scope this connection's remaining queries, this transaction only (SET LOCAL)."""
+    await conn.execute("SELECT set_config('app.tenant_id', $1, true)", str(tenant_id))
+
+
 @contextlib.asynccontextmanager
 async def tenant_tx(tenant_id: UUID) -> AsyncIterator[asyncpg.Connection]:
-    """Open a transaction fenced to one tenant.
-
-    Everything the caller runs inside is filtered by the row-level policies in
-    migration 001. SET LOCAL means the setting dies with the transaction, so a
-    connection returned to the pool can never carry one tenant's scope into the
-    next request.
-    """
+    """Transaction fenced to one tenant -- SET LOCAL so scope can't leak to the next request."""
     async with get_pool().acquire() as conn:
         async with conn.transaction():
-            await conn.execute("SELECT set_config('app.tenant_id', $1, true)", str(tenant_id))
+            await set_tenant(conn, tenant_id)
             yield conn
 
 
@@ -81,10 +74,17 @@ async def tenant_tx(tenant_id: UUID) -> AsyncIterator[asyncpg.Connection]:
 async def unscoped_tx() -> AsyncIterator[asyncpg.Connection]:
     """Transaction with no tenant scope, for login and webhook resolution.
 
-    RLS still applies -- queries here see nothing in tenant tables until the
-    caller sets a scope. Use only for the `tenants` table and for the
-    SECURITY DEFINER resolver.
+    RLS still applies -- use only for `tenants` and the SECURITY DEFINER resolver.
     """
     async with get_pool().acquire() as conn:
         async with conn.transaction():
             yield conn
+
+
+def build_set_clause(fields: dict) -> str:
+    """'col1 = $2, col2 = $3, ...' for an UPDATE whose WHERE id uses $1.
+
+    Field names come from a Pydantic model's own keys, not request-supplied
+    strings, so this is safe without allowlisting.
+    """
+    return ", ".join(f"{k} = ${i + 2}" for i, k in enumerate(fields))

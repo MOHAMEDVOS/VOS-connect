@@ -1,12 +1,15 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
-/** Checkbox selection over a list of ids, with select-all against whatever
- *  the caller currently considers "all" (usually the filtered/visible rows,
- *  not literally every row that exists). Resets whenever the id list changes
- *  identity, so a filter change or refetch can't leave a stale selection
- *  pointing at rows no longer on screen. */
+/** Checkbox selection over a list of ids, pruned whenever that list changes. */
 export function useSelection(ids: string[]) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    setSelected((prev) => {
+      const next = new Set(ids.filter((id) => prev.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [ids]);
 
   const toggle = useCallback((id: string) => {
     setSelected((prev) => {
