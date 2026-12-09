@@ -97,6 +97,9 @@ export const api = {
       needs_attention: params.needs_attention === undefined ? undefined : String(params.needs_attention),
     })}`),
   lead: (id: string) => request<LeadDetail>(`/leads/${id}`),
+  transcribe: (contactId: string) =>
+    request<TranscriptInfo>(`/recordings/${contactId}/transcribe`, { method: "POST" }),
+  transcript: (contactId: string) => request<TranscriptInfo>(`/recordings/${contactId}/transcript`),
   leadNotes: (id: string) => request<LeadNote[]>(`/leads/${id}/notes`),
   addNote: (id: string, body: string) =>
     request<LeadNote>(`/leads/${id}/notes`, { method: "POST", body: JSON.stringify({ body }) }),
@@ -305,7 +308,7 @@ export interface BulkDeleteCampaignsResult {
   blocked_reason: string | null;
 }
 
-export interface Recording {
+export interface Recording extends TranscriptFields {
   id: string;
   kind: "call" | "sms";
   occurred_at: string;
@@ -352,6 +355,28 @@ export interface Lead {
   needs_attention: boolean;
 }
 
+export type Intent = "interested" | "not_interested" | "wrong_number" | "callback_requested" | "unclear";
+
+/** `transcript` (the text) only comes from the single-call endpoint, never from lists. */
+export interface TranscriptInfo {
+  status: "processing" | "completed" | "failed";
+  summary: string | null;
+  intent: Intent | null;
+  error: string | null;
+  transcript?: string | null;
+}
+
+/** The transcript columns list endpoints add to a call. */
+export interface TranscriptFields {
+  transcript_status: TranscriptInfo["status"] | null;
+  summary: string | null;
+  intent: Intent | null;
+}
+
+/** null when the call has never been transcribed. */
+export const transcriptOf = (c: TranscriptFields): TranscriptInfo | null =>
+  c.transcript_status ? { status: c.transcript_status, summary: c.summary, intent: c.intent, error: null } : null;
+
 export interface LeadNote {
   id: string;
   body: string;
@@ -360,7 +385,7 @@ export interface LeadNote {
   author: string | null;
 }
 
-export interface Contact {
+export interface Contact extends TranscriptFields {
   id: string;
   kind: "call" | "sms";
   direction: string;

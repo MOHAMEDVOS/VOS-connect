@@ -68,6 +68,11 @@ class Settings(BaseSettings):
     google_service_account_json: str = ""
     google_exports_folder_id: str = ""
 
+    # Call transcripts: AssemblyAI transcribes, Groq summarises. Unset = the
+    # Transcribe button answers with which key is missing.
+    assemblyai_api_key: str = ""
+    groq_api_key: str = ""
+
     public_base_url: str = "http://localhost:8000"
     cors_origins: str = "http://localhost:5173"
 

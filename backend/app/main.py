@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import assert_jwt_secret_configured, get_settings
 from app.db import assert_isolation_enforced, close_pool, init_pool
 from app.routers import (
-    auth, campaigns, integrations, lead_statuses, leads, numbers, public, recordings, settings, stats, webhooks,
+    auth, campaigns, integrations, lead_statuses, leads, numbers, public, recordings, settings, stats, transcripts, webhooks,
 )
 from app.services.twilio_client import TwilioError, TwilioNotConfigured
 
@@ -81,6 +81,7 @@ app.include_router(numbers.router)
 app.include_router(recordings.router)
 app.include_router(settings.router)
 app.include_router(stats.router)
+app.include_router(transcripts.router)
 app.include_router(webhooks.router)
 
 

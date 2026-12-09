@@ -156,9 +156,11 @@ async def get_lead(lead_id: UUID, user: CurrentUser = Depends(current_user)):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead not found")
         contacts = await conn.fetch(
             """
-            SELECT id, kind, direction, occurred_at, duration_seconds,
-                   recording_url, was_answered, body
-            FROM contacts WHERE lead_id = $1 ORDER BY occurred_at DESC
+            SELECT c.id, c.kind, c.direction, c.occurred_at, c.duration_seconds,
+                   c.recording_url, c.was_answered, c.body,
+                   t.status AS transcript_status, t.summary, t.intent
+            FROM contacts c LEFT JOIN call_transcripts t ON t.contact_id = c.id
+            WHERE c.lead_id = $1 ORDER BY c.occurred_at DESC
             """,
             lead_id,
         )

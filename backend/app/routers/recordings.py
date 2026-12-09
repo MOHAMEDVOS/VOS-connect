@@ -75,11 +75,13 @@ async def list_recordings(
             SELECT c.id, c.kind, c.occurred_at, c.duration_seconds, c.was_answered,
                    c.recording_url, c.lead_id, l.phone_e164, l.status AS lead_status,
                    c.campaign_id, ca.name AS campaign_name,
-                   n.phone_e164 AS tracking_number
+                   n.phone_e164 AS tracking_number,
+                   t.status AS transcript_status, t.summary, t.intent
             FROM contacts c
             JOIN leads l      ON l.id = c.lead_id
             JOIN campaigns ca ON ca.id = c.campaign_id
             LEFT JOIN tracking_numbers n ON n.id = c.tracking_number_id
+            LEFT JOIN call_transcripts t ON t.contact_id = c.id
             {clause}
             ORDER BY c.occurred_at DESC
             LIMIT ${len(args) - 1} OFFSET ${len(args)}

@@ -17,12 +17,13 @@ React (Vite + TS) + Tailwind · FastAPI · PostgreSQL · Docker → Railway
 
 | Screen | What it is for |
 |---|---|
-| **Campaigns** | Response / qualified / conversion rate per mail list |
+| **Campaigns** | Response, qualified and answer rate, average call length, calls and texts per day, and busiest hours/days per mail list, for any date range |
 | **All leads** | Every homeowner who made contact, filterable by outcome |
-| **Lead detail** | Full contact history, recordings, and the outcome dropdown |
-| **Recordings** | Every recorded call in one place, filterable by campaign |
+| **Lead detail** | Full contact history, recordings, per-call transcripts with an AI summary, team notes, and the outcome dropdown |
+| **Recordings** | Every call and text in one place, filterable by campaign and searchable by phone number |
 | **Settings → Tracking numbers** | Buy a number, set where it forwards, release it |
 | **Settings → Campaigns** | Create a campaign and record how many were mailed |
+| **Settings → General** | The time zone charts and date ranges use (default Eastern) |
 | **Settings → Team** | Add people to your account |
 | **Settings → Integrations** | Carrier connection status and the webhook URLs |
 
@@ -88,11 +89,20 @@ Dashboard on http://localhost:5173, API docs on http://localhost:8000/docs.
 cd backend && ./.venv/bin/python tests/test_flow.py
 ```
 
-51 checks against a real Postgres (`resva_e2e`, dropped and recreated each run)
+219 checks against a real Postgres (`resva_e2e`, dropped and recreated each run)
 so the row-level security policies are genuinely exercised. Covers webhook
 capture, signature rejection, retry idempotency, recording attachment, per-number
 call options, the rate maths, and cross-tenant isolation on both the API and
 recording playback.
+
+## Transcripts
+
+Each recorded call has a **Transcribe** button (admins only, because it is billed).
+It downloads the recording with the Twilio credentials, has AssemblyAI transcribe it,
+has Groq write a 2-3 sentence summary and the homeowner's intent, and saves the result
+once, so a call is never paid for twice. Set `ASSEMBLYAI_API_KEY` and `GROQ_API_KEY`;
+until then the button says which one is missing. Transcript text is tenant-scoped,
+never logged, never put in a URL, and left out of list responses.
 
 ## Signing in
 

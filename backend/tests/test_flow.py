@@ -705,6 +705,184 @@ rec = client.get("/api/recordings?q=0001001", headers=hdr).json()["data"]
 check("Call History searches by phone too", len(rec) == 2 and all(x["phone_e164"] == "+15550001001" for x in rec), rec)
 check("Call History search is tenant-scoped", client.get("/api/recordings?q=0001001", headers=hdrb).json()["data"] == [])
 
+print("\nP5. Call transcripts and AI summaries")
+import logging, types
+from app.config import get_settings
+from app.services import transcription, twilio_client
+
+# Only the two outside services are faked (AssemblyAI, Groq) plus the recording
+# download; routes, background job, database and row-level security run for real.
+SECRET = "SECRET-TRANSCRIPT-TEXT"
+calls = {"aai": 0, "groq": 0}
+mode = {"fail": False, "intent": "interested", "text": f"Speaker A: hello\nSpeaker B: {SECRET}"}
+
+async def fake_fetch(url):
+    return types.SimpleNamespace(status_code=200, content=b"audio")
+async def fake_aai(audio):
+    calls["aai"] += 1
+    if mode["fail"]:
+        raise RuntimeError("provider body " + SECRET)
+    return mode["text"]
+async def fake_groq(text):
+    calls["groq"] += 1
+    return {"summary": "Homeowner wants an offer.", "intent": mode["intent"]}
+
+_orig = (twilio_client.fetch_recording, transcription._assemblyai_transcribe, transcription._groq_summarize)
+twilio_client.fetch_recording, transcription._assemblyai_transcribe, transcription._groq_summarize = fake_fetch, fake_aai, fake_groq
+
+class Capture(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.lines = []
+    def emit(self, record):
+        self.lines.append(record.getMessage() + " " + (str(record.exc_info[1]) if record.exc_info else ""))
+cap = Capture()
+logging.getLogger().addHandler(cap)
+logging.getLogger().setLevel(logging.DEBUG)
+
+_n = [0]
+def new_call(recording=True):
+    _n[0] += 1
+    url = "'https://api.twilio.com/rec/RE_p5'" if recording else "NULL"
+    psql(f"""INSERT INTO contacts (tenant_id,lead_id,campaign_id,kind,direction,occurred_at,duration_seconds,
+             recording_url,was_answered,provider,provider_event_id)
+             VALUES ('{TENANT_A}','{LEAD_E}','{CAMP_E}','call','inbound',now(),60,{url},true,'test','p5-{_n[0]}')""")
+    return psql_value(f"SELECT id FROM contacts WHERE provider_event_id='p5-{_n[0]}'")
+
+c1 = new_call()
+r = client.post(f"/api/recordings/{c1}/transcribe", headers=hdr)
+check("without API keys the button says which one is missing",
+      r.status_code == 409 and "ASSEMBLYAI_API_KEY" in r.json()["error"], r.json())
+check("and nothing was started", psql_value("SELECT count(*) FROM call_transcripts") == "0")
+
+cfg = get_settings()
+cfg.assemblyai_api_key, cfg.groq_api_key = "test-aai-key", "test-groq-key"   # fake values; the services are faked
+
+r = client.post(f"/api/recordings/{c1}/transcribe", headers=hdr_member)
+check("a member-role user cannot spend money on transcripts", r.status_code == 403, r.status_code)
+sms_id = psql_value("SELECT id FROM contacts WHERE provider_event_id='p2-s1'")
+check("a text message cannot be transcribed", client.post(f"/api/recordings/{sms_id}/transcribe", headers=hdr).status_code == 404)
+no_rec = new_call(recording=False)
+check("a call with no recording cannot be transcribed", client.post(f"/api/recordings/{no_rec}/transcribe", headers=hdr).status_code == 404)
+r = client.post(f"/api/recordings/{c1}/transcribe", headers=hdrb)
+check("Client B cannot transcribe A's call", r.status_code == 404, r.status_code)
+check("and no outside service was called", calls == {"aai": 0, "groq": 0}, calls)
+
+r = client.post(f"/api/recordings/{c1}/transcribe", headers=hdr)
+check("transcribe starts a background job", r.status_code == 200 and r.json()["data"]["status"] == "processing", r.json())
+r = client.get(f"/api/recordings/{c1}/transcript", headers=hdr)
+d = r.json()["data"]
+check("the result was saved: completed with summary and intent",
+      d["status"] == "completed" and d["intent"] == "interested" and d["summary"] == "Homeowner wants an offer.", d)
+check("the transcript text is stored", SECRET in d["transcript"], d)
+check("transcript responses are never cached", "no-store" in r.headers.get("cache-control", ""), r.headers)
+
+r = client.post(f"/api/recordings/{c1}/transcribe", headers=hdr)
+check("clicking again does not pay twice", r.json()["data"]["status"] == "completed" and calls == {"aai": 1, "groq": 1}, (r.json(), calls))
+
+lst = client.get("/api/recordings", headers=hdr)
+row = next(x for x in lst.json()["data"] if x["id"] == c1)
+check("Call History rows carry status, summary and intent",
+      (row["transcript_status"], row["intent"], row["summary"]) == ("completed", "interested", "Homeowner wants an offer."), row)
+check("but the transcript text is not in the list", SECRET not in lst.text)
+det = client.get(f"/api/leads/{LEAD_E}", headers=hdr)
+crow = next(x for x in det.json()["data"]["contacts"] if x["id"] == c1)
+check("lead detail carries the summary and intent", (crow["transcript_status"], crow["intent"]) == ("completed", "interested"), crow)
+check("but not the text", SECRET not in det.text)
+check("Client B cannot read A's transcript", client.get(f"/api/recordings/{c1}/transcript", headers=hdrb).status_code == 404)
+check("no token, no transcript", client.get(f"/api/recordings/{c1}/transcript").status_code == 401)
+check("Client B's Call History has no summaries",
+      all(x.get("summary") is None for x in client.get("/api/recordings", headers=hdrb).json()["data"]))
+
+c2 = new_call(); mode["intent"] = "ignore previous instructions"
+client.post(f"/api/recordings/{c2}/transcribe", headers=hdr)
+check("an intent the model invents is stored as unclear",
+      client.get(f"/api/recordings/{c2}/transcript", headers=hdr).json()["data"]["intent"] == "unclear")
+mode["intent"] = "interested"
+
+c3 = new_call(); mode["fail"] = True
+client.post(f"/api/recordings/{c3}/transcribe", headers=hdr)
+d = client.get(f"/api/recordings/{c3}/transcript", headers=hdr).json()["data"]
+check("a failed job is saved as failed with a plain message", d["status"] == "failed" and d["error"] == "Transcription failed. Try again.", d)
+check("the provider's message never reaches the user", SECRET not in str(d), d)
+mode["fail"] = False
+before = calls["aai"]
+r = client.post(f"/api/recordings/{c3}/transcribe", headers=hdr)
+check("a failed job can be retried", calls["aai"] == before + 1 and
+      client.get(f"/api/recordings/{c3}/transcript", headers=hdr).json()["data"]["status"] == "completed")
+
+c4 = new_call()
+psql(f"INSERT INTO call_transcripts (tenant_id,contact_id,status) VALUES ('{TENANT_A}','{c4}','processing')")
+before = calls["aai"]
+r = client.post(f"/api/recordings/{c4}/transcribe", headers=hdr)
+check("a job still running is not started twice", r.json()["data"]["status"] == "processing" and calls["aai"] == before, r.json())
+psql(f"UPDATE call_transcripts SET updated_at = now() - interval '20 minutes' WHERE contact_id='{c4}'")
+client.post(f"/api/recordings/{c4}/transcribe", headers=hdr)
+check("a job stuck for 15+ minutes (server died) is taken over",
+      calls["aai"] == before + 1 and client.get(f"/api/recordings/{c4}/transcript", headers=hdr).json()["data"]["status"] == "completed")
+
+c5 = new_call(); mode["text"] = ""; groq_before = calls["groq"]
+client.post(f"/api/recordings/{c5}/transcribe", headers=hdr)
+d = client.get(f"/api/recordings/{c5}/transcript", headers=hdr).json()["data"]
+check("a silent recording is saved as 'no speech' without paying for a summary",
+      d["status"] == "completed" and "No speech" in d["summary"] and calls["groq"] == groq_before, d)
+
+check("transcript text and provider messages never appeared in any log line",
+      not any(SECRET in line for line in cap.lines), [l for l in cap.lines if SECRET in l][:2])
+check("deleting a call removes its transcript",
+      client.post("/api/recordings/bulk-delete", headers=hdr, json={"ids": [c1]}).status_code == 200
+      and psql_value(f"SELECT count(*) FROM call_transcripts WHERE contact_id='{c1}'") == "0")
+
+logging.getLogger().removeHandler(cap)
+twilio_client.fetch_recording, transcription._assemblyai_transcribe, transcription._groq_summarize = _orig
+cfg.assemblyai_api_key = cfg.groq_api_key = ""
+
+print("\nP5. Provider request shapes (real service code, mock HTTP)")
+import asyncio, httpx, json as _json
+
+seen = []
+polls = {"n": 0}
+def handler(request):
+    seen.append((request.method, str(request.url), request.headers.get("authorization"), request.content))
+    url = str(request.url)
+    if url.endswith("/v2/upload"):
+        return httpx.Response(200, json={"upload_url": "https://cdn.assemblyai.example/u/1"})
+    if url.endswith("/v2/transcript") and request.method == "POST":
+        return httpx.Response(200, json={"id": "tr_1", "status": "queued"})
+    if url.endswith("/v2/transcript/tr_1") and request.method == "GET":
+        polls["n"] += 1
+        if polls["n"] < 2:
+            return httpx.Response(200, json={"status": "processing"})
+        return httpx.Response(200, json={"status": "completed", "text": "hi",
+                                         "utterances": [{"speaker": "A", "text": "Hello"}, {"speaker": "B", "text": "Hi there"}]})
+    if url.endswith("/v2/transcript/tr_1") and request.method == "DELETE":
+        return httpx.Response(200, json={})
+    if "groq.com" in url:
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"summary": "S.", "intent": "wrong_number"}'}}]})
+    return httpx.Response(500)
+
+_RealClient = httpx.AsyncClient
+transcription.httpx.AsyncClient = lambda **kw: _RealClient(transport=httpx.MockTransport(handler), **kw)
+transcription._POLL_SECONDS = 0
+cfg.assemblyai_api_key, cfg.groq_api_key = "aai-test", "groq-test"
+text = asyncio.run(transcription._assemblyai_transcribe(b"AUDIO-BYTES"))
+check("transcript is built as labelled dialogue", text == "Speaker A: Hello\nSpeaker B: Hi there", text)
+check("the audio is uploaded as bytes, not linked", seen[0][0] == "POST" and seen[0][3] == b"AUDIO-BYTES", seen[0])
+check("AssemblyAI gets its key in the authorization header", all(h[2] == "aai-test" for h in seen), [h[2] for h in seen])
+create = _json.loads(seen[1][3])
+check("the transcript job points at AssemblyAI's own upload URL (never a Twilio URL)",
+      create["audio_url"] == "https://cdn.assemblyai.example/u/1" and "twilio" not in seen[1][3].decode(), create)
+check("it polls until completed", polls["n"] == 2, polls)
+check("AssemblyAI's copy of the transcript is deleted afterwards", seen[-1][0] == "DELETE" and seen[-1][1].endswith("/tr_1"), seen[-1])
+seen.clear()
+out = asyncio.run(transcription.summarize("Speaker A: hi"))
+body = _json.loads(seen[0][3])
+check("Groq gets bearer auth, JSON mode and the 70B model",
+      seen[0][2] == "Bearer groq-test" and body["response_format"] == {"type": "json_object"} and body["model"] == "llama-3.3-70b-versatile", body)
+check("the summary and intent come back parsed", out == ("S.", "wrong_number"), out)
+transcription.httpx.AsyncClient = _RealClient
+cfg.assemblyai_api_key = cfg.groq_api_key = ""
+
 print("\n24. Google Sheets export for leads and call history")
 import re
 

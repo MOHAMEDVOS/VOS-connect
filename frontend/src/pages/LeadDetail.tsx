@@ -1,8 +1,10 @@
 import { type FormEvent, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { type LeadStatus, api } from "../api";
+import { type LeadStatus, api, transcriptOf } from "../api";
+import { useAuth } from "../auth";
 import { useLoad } from "../hooks/useLoad";
 import AudioPlayer from "../components/AudioPlayer";
+import TranscriptPanel from "../components/TranscriptPanel";
 import { useConfirm } from "../hooks/useConfirm";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { statusOptions } from "../components/ui/StatusPicker";
@@ -12,6 +14,7 @@ import {
 
 export default function LeadDetail() {
   const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
   const [saving, setSaving] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
 
@@ -140,6 +143,9 @@ export default function LeadDetail() {
                   <div className="mt-3">
                     <AudioPlayer url={c.audio_url} />
                   </div>
+                )}
+                {c.audio_url && (
+                  <TranscriptPanel contactId={c.id} initial={transcriptOf(c)} canTranscribe={user?.role !== "member"} />
                 )}
               </li>
             ))}

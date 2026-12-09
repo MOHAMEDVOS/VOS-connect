@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type CampaignStat, type LeadStatus } from "../api";
+import { api, transcriptOf, type CampaignStat, type LeadStatus } from "../api";
+import { useAuth } from "../auth";
 import AudioPlayer from "../components/AudioPlayer";
+import TranscriptPanel from "../components/TranscriptPanel";
 import { useBulkDelete } from "../hooks/useBulkDelete";
 import { useConfirm } from "../hooks/useConfirm";
 import { useDebounced } from "../hooks/useDebounced";
@@ -17,6 +19,7 @@ import {
 const SELECT = "rounded-lg border border-b-subtle bg-surface-card px-3 py-2 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]";
 
 export default function Recordings() {
+  const { user } = useAuth();
   const [campaigns, setCampaigns] = useState<CampaignStat[]>([]);
   const [campaignId, setCampaignId] = useState("");
   const [status, setStatus] = useState("");
@@ -206,6 +209,7 @@ export default function Recordings() {
                   <Th>Answered</Th>
                   <Th>Status</Th>
                   <Th>Recording</Th>
+                  <Th>Transcript</Th>
                 </tr>
               </thead>
               <tbody>
@@ -238,6 +242,12 @@ export default function Recordings() {
                     </Td>
                     <Td onClick={(e) => e.stopPropagation()}>
                       {r.audio_url ? <AudioPlayer url={r.audio_url} /> : <span className="text-t-muted">—</span>}
+                    </Td>
+                    <Td onClick={(e) => e.stopPropagation()} className="min-w-[220px]">
+                      {r.audio_url ? (
+                        <TranscriptPanel contactId={r.id} initial={transcriptOf(r)}
+                          canTranscribe={user?.role !== "member"} />
+                      ) : <span className="text-t-muted">—</span>}
                     </Td>
                   </tr>
                 ))}
