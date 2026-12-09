@@ -129,9 +129,10 @@ owner = psql_value("SELECT contact_id || '|' || tenant_id FROM "
                    "attach_call_recording('twilio','CA_test_001','https://api.twilio.com/rec/RE123',142)")
 check("the recording callback returns the owning account",
       owner == f"{contact_id}|{TENANT_A}", owner)
-unknown = psql_value("SELECT contact_id || '|' || tenant_id FROM "
+# count(*) prints "0" for zero rows but nothing when the SQL errors, so it can fail.
+unknown = psql_value("SELECT count(*) FROM "
                      "attach_call_recording('twilio','CA_never_seen','https://api.twilio.com/rec/RE999',1)")
-check("an unknown call returns no account", unknown == "", unknown)
+check("an unknown call returns no account", unknown == "0", unknown)
 
 print("\n5. Inbound SMS is captured")
 r = post_twilio(client, "/webhooks/twilio/sms",
