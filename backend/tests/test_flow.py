@@ -477,6 +477,36 @@ row = r.json()["data"][0]
 check("each row carries kind", "kind" in row, row)
 
 
+print("\n23. Leads: needs_attention flag and filter")
+post_twilio(client, "/webhooks/twilio/voice",
+           {"To": "+15559994444", "From": "+15556667777", "CallSid": "CA_missed"})
+post_twilio(client, "/webhooks/twilio/voice/status",
+            {"To": "+15559994444", "From": "+15556667777", "CallSid": "CA_missed",
+             "DialCallStatus": "no-answer"})
+missed_lead_id = psql_value("SELECT id FROM leads WHERE phone_e164 = '+15556667777'")
+check("missed-call fixture created a lead", bool(missed_lead_id), missed_lead_id)
+
+r = client.get("/api/leads?needs_attention=true", headers=hdr)
+check("needs_attention filter returns only flagged leads",
+      r.status_code == 200 and all(lead["needs_attention"] for lead in r.json()["data"]), r.json())
+check("the missed-call lead is in the flagged list",
+      any(lead["id"] == missed_lead_id for lead in r.json()["data"]), r.json())
+
+r = client.get("/api/leads", headers=hdr)
+row = next(x for x in r.json()["data"] if x["id"] == missed_lead_id)
+check("a lead whose last contact was a missed call is flagged", row["needs_attention"] is True, row)
+
+r = client.get(f"/api/leads?campaign_id={CAMP_C}&needs_attention=true", headers=hdr)
+check("needs_attention composes with campaign_id",
+      r.status_code == 200 and all(lead["campaign_id"] == CAMP_C for lead in r.json()["data"]), r.json())
+check("and still finds the missed-call lead",
+      any(lead["id"] == missed_lead_id for lead in r.json()["data"]), r.json())
+
+r = client.get("/api/leads?needs_attention=false", headers=hdr)
+check("needs_attention=false excludes the flagged lead",
+      all(lead["id"] != missed_lead_id for lead in r.json()["data"]), r.json())
+
+
 client.__exit__(None, None, None)
 
 print("\n" + "="*60)

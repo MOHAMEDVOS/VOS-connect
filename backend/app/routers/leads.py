@@ -10,12 +10,21 @@ from app.services.responses import deleted_and_skipped, ok
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
+# A lead needs a human's attention when it's gone quiet after a new inquiry,
+# or its most recent contact was a call nobody picked up. Purely computed
+# from existing columns -- no new table, no field anyone has to set by hand.
+NEEDS_ATTENTION_SQL = (
+    "(l.status = 'new' AND l.last_contact_at < now() - interval '3 days') "
+    "OR (lc.kind = 'call' AND lc.was_answered = false)"
+)
+
 
 @router.get("")
 async def list_leads(
     user: CurrentUser = Depends(current_user),
     campaign_id: UUID | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
+    needs_attention: bool | None = None,
     limit: int = Query(default=100, le=500, ge=1),
     offset: int = Query(default=0, ge=0),
 ):
@@ -26,6 +35,9 @@ async def list_leads(
     if status_filter:
         args.append(status_filter)
         where.append(f"l.status = ${len(args)}")
+    if needs_attention is not None:
+        args.append(needs_attention)
+        where.append(f"({NEEDS_ATTENTION_SQL}) = ${len(args)}")
     clause = f"WHERE {' AND '.join(where)}" if where else ""
 
     args.extend([limit, offset])
@@ -36,12 +48,17 @@ async def list_leads(
                    l.first_contact_at, l.last_contact_at, l.status, l.status_note,
                    count(ct.id)                                        AS contact_count,
                    count(ct.id) FILTER (WHERE ct.kind = 'call')        AS call_count,
-                   count(ct.id) FILTER (WHERE ct.kind = 'sms')         AS sms_count
+                   count(ct.id) FILTER (WHERE ct.kind = 'sms')         AS sms_count,
+                   {NEEDS_ATTENTION_SQL} AS needs_attention
             FROM leads l
             JOIN campaigns c ON c.id = l.campaign_id
             LEFT JOIN contacts ct ON ct.lead_id = l.id
+            LEFT JOIN LATERAL (
+                SELECT kind, was_answered FROM contacts
+                WHERE lead_id = l.id ORDER BY occurred_at DESC LIMIT 1
+            ) lc ON true
             {clause}
-            GROUP BY l.id, c.name
+            GROUP BY l.id, c.name, lc.kind, lc.was_answered
             ORDER BY l.last_contact_at DESC
             LIMIT ${len(args) - 1} OFFSET ${len(args)}
             """,
