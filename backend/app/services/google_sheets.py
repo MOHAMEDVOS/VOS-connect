@@ -135,9 +135,9 @@ def create_formatted_sheet(
             "cell": {"userEnteredFormat": {
                 "backgroundColor": _NAVY,
                 "textFormat": {"foregroundColor": _WHITE, "bold": True, "fontSize": 14},
-                "verticalAlignment": "MIDDLE",
+                "horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE",
             }},
-            "fields": "userEnteredFormat(backgroundColor,textFormat,verticalAlignment)",
+            "fields": "userEnteredFormat(backgroundColor,textFormat,horizontalAlignment,verticalAlignment)",
         }},
         {"updateDimensionProperties": {
             "range": {"sheetId": 0, "dimension": "ROWS", "startIndex": 0, "endIndex": 1},
