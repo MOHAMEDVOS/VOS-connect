@@ -6,18 +6,10 @@ import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
 import { Checkbox } from "../components/ui/Checkbox";
-import LabelChips from "../components/ui/LabelChips";
-import StatusPicker from "../components/ui/StatusPicker";
+import StatusPicker, { statusOptions } from "../components/ui/StatusPicker";
 import {
   Card, Empty, ErrorNote, Spinner, Td, Th, fmtPhone, fmtWhen,
 } from "../components/ui";
-
-const FILTERS: Array<{ key: string; label: string }> = [
-  { key: "", label: "All" },
-  { key: "new", label: "New" },
-  { key: "qualified", label: "Qualified" },
-  { key: "lost", label: "Lost" },
-];
 
 export default function Leads() {
   const [params, setParams] = useSearchParams();
@@ -30,7 +22,9 @@ export default function Leads() {
     () => api.leads({ ...(status ? { status } : {}), ...(campaignId ? { campaign_id: campaignId } : {}) }),
     [status, campaignId]
   );
-  const { data: allLabels } = useLoad(() => api.labels(), []);
+  const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
+  const options = statusOptions(customStatuses ?? []);
+  const filters = [{ key: "", label: "All" }, ...options.map((s) => ({ key: s, label: s[0].toUpperCase() + s.slice(1) }))];
 
   const ids = useMemo(() => (rows ?? []).map((l) => l.id), [rows]);
   const { selected, toggle, toggleAll, clear, allSelected, someSelected } = useSelection(ids);
@@ -54,16 +48,6 @@ export default function Leads() {
     }
   }
 
-  async function changeLabels(leadId: string, labelIds: string[]) {
-    try {
-      await api.setLeadLabels(leadId, labelIds);
-      const next = (allLabels ?? []).filter((l) => labelIds.includes(l.id));
-      setData((prev) => prev?.map((r) => (r.id === leadId ? { ...r, labels: next } : r)) ?? prev);
-    } catch (e) {
-      setMutationError(e instanceof Error ? e.message : "Could not update labels");
-    }
-  }
-
   if (loadError) return <div><ErrorNote message={loadError} /></div>;
 
   return (
@@ -75,7 +59,7 @@ export default function Leads() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          {FILTERS.map((f) => (
+          {filters.map((f) => (
             <button
               key={f.key}
               onClick={() => {
@@ -132,7 +116,6 @@ export default function Leads() {
                   <Th>First contact</Th>
                   <Th>Last contact</Th>
                   <Th>Status</Th>
-                  <Th>Labels</Th>
                 </tr>
               </thead>
               <tbody>
@@ -168,14 +151,7 @@ export default function Leads() {
                     <Td className="text-t-muted">{fmtWhen(l.first_contact_at)}</Td>
                     <Td className="text-t-muted">{fmtWhen(l.last_contact_at)}</Td>
                     <Td onClick={(e) => e.stopPropagation()}>
-                      <StatusPicker value={l.status} onChange={(s) => changeStatus(l.id, s)} />
-                    </Td>
-                    <Td onClick={(e) => e.stopPropagation()}>
-                      <LabelChips
-                        leadLabels={l.labels}
-                        allLabels={allLabels ?? []}
-                        onChange={(ids) => changeLabels(l.id, ids)}
-                      />
+                      <StatusPicker value={l.status} options={options} onChange={(s) => changeStatus(l.id, s)} />
                     </Td>
                   </tr>
                 ))}

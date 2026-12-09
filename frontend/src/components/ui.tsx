@@ -6,21 +6,12 @@ import type { LeadStatus } from "../api";
    implementations live in components/ui/* alongside the rest of the kit. */
 export { Card } from "./ui/Card";
 export { Spinner } from "./ui/Spinner";
-export { Badge } from "./ui/Badge";
-export { Button } from "./ui/Button";
-export { Input } from "./ui/Input";
-export { Tabs } from "./ui/Tabs";
-export { Metric, CountUp } from "./ui/Metric";
 
 import { Card } from "./ui/Card";
 
-/* Funnel stages are ordinal, so they step one hue from light to dark. These
-   are solid, per-theme steps (--funnel-1/2 in tokens.css), not an opacity
-   blend -- an opacity-mixed bar loses contrast against a tinted track, which
-   is what made these nearly invisible in dark mode before. Each ramp is
-   validated with the dataviz skill's contrast checker, not eyeballed.
-   Only two stages: there is no "converted" outcome tracked in this system --
-   that lives in the client's own CRM, outside this app. */
+/* Solid per-theme steps (--funnel-1/3), not an opacity blend -- opacity lost
+   contrast against a tinted track in dark mode. Two stages only: there is no
+   "converted" outcome tracked here, that lives in the client's own CRM. */
 export const STAGE = {
   leads: "var(--funnel-1)",
   qualified: "var(--funnel-3)",
@@ -65,8 +56,10 @@ const STATUS_STYLE: Record<LeadStatus, { bg: string; fg: string; label: string }
   lost: { bg: "var(--semantic-error-bg)", fg: "var(--semantic-error)", label: "Lost" },
 };
 
-export function StatusBadge({ status }: { status: LeadStatus }) {
-  const s = STATUS_STYLE[status] ?? STATUS_STYLE.new;
+export function StatusBadge({ status, color }: { status: LeadStatus; color?: string }) {
+  const s = STATUS_STYLE[status] ?? (color
+    ? { bg: color + "22", fg: color, label: status[0].toUpperCase() + status.slice(1) }
+    : { ...STATUS_STYLE.new, label: status[0].toUpperCase() + status.slice(1) });
   return (
     <motion.span
       initial={{ scale: 0.7, opacity: 0 }}
@@ -80,6 +73,10 @@ export function StatusBadge({ status }: { status: LeadStatus }) {
   );
 }
 
+export function fmtPct(value: number | null) {
+  return value === null || value === undefined ? "—" : `${(value * 100).toFixed(1)}%`;
+}
+
 export function Rate({ value }: { value: number | null }) {
   if (value === null || value === undefined)
     return (
@@ -87,7 +84,7 @@ export function Rate({ value }: { value: number | null }) {
         —
       </span>
     );
-  return <span className="tabular font-semibold">{(value * 100).toFixed(1)}%</span>;
+  return <span className="tabular font-semibold">{fmtPct(value)}</span>;
 }
 
 export function ErrorNote({ message }: { message: string }) {

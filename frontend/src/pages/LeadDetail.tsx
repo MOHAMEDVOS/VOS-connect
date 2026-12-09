@@ -1,39 +1,37 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, type LeadDetail as LeadDetailT, type LeadStatus } from "../api";
+import { type LeadStatus, api } from "../api";
+import { useLoad } from "../hooks/useLoad";
 import AudioPlayer from "../components/AudioPlayer";
+import { statusOptions } from "../components/ui/StatusPicker";
 import {
   Card, ErrorNote, Spinner, StatusBadge, fmtDuration, fmtPhone, fmtWhen,
 } from "../components/ui";
 
-const STATUSES: LeadStatus[] = ["new", "qualified", "lost"];
-
 export default function LeadDetail() {
   const { id } = useParams<{ id: string }>();
-  const [lead, setLead] = useState<LeadDetailT | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [mutationError, setMutationError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!id) return;
-    api.lead(id).then(setLead).catch((e) => setError(e.message));
-  }, [id]);
+  const { data: lead, error: loadError, setData } = useLoad(() => api.lead(id!), [id]);
+  const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
+  const options = statusOptions(customStatuses ?? []);
 
   async function setStatus(status: LeadStatus) {
     if (!id || !lead || status === lead.status) return;
     setSaving(true);
-    setError(null);
+    setMutationError(null);
     try {
       await api.setLeadStatus(id, status);
-      setLead(await api.lead(id)); // refetch so the audit trail stays in step
+      setData(await api.lead(id)); // so the audit trail stays in step
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not update status");
+      setMutationError(e instanceof Error ? e.message : "Could not update status");
     } finally {
       setSaving(false);
     }
   }
 
-  if (error && !lead) return <div><ErrorNote message={error} /></div>;
+  if (loadError && !lead) return <div><ErrorNote message={loadError} /></div>;
   if (!lead) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;
 
   return (
@@ -46,13 +44,13 @@ export default function LeadDetail() {
         <h1 className="tabular text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">
           {fmtPhone(lead.phone_e164)}
         </h1>
-        <StatusBadge status={lead.status} />
+        <StatusBadge status={lead.status} color={customStatuses?.find((s) => s.name === lead.status)?.color} />
       </header>
       <p className="text-[14px] text-t-muted font-medium tracking-tight">
         {lead.campaign_name} · first contact {fmtWhen(lead.first_contact_at)}
       </p>
 
-      {error && <div className="mt-4"><ErrorNote message={error} /></div>}
+      {mutationError && <div className="mt-4"><ErrorNote message={mutationError} /></div>}
 
       <Card className="mt-6 p-5">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
@@ -62,7 +60,7 @@ export default function LeadDetail() {
           Set by your team — this is what drives the qualified rate.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
-          {STATUSES.map((s) => (
+          {options.map((s) => (
             <button
               key={s}
               disabled={saving}
@@ -107,9 +105,9 @@ export default function LeadDetail() {
                 {c.body && (
                   <p className="mt-2 whitespace-pre-wrap text-sm text-t-secondary">{c.body}</p>
                 )}
-                {c.recording_url && (
+                {c.audio_url && (
                   <div className="mt-3">
-                    <AudioPlayer url={`/api/recordings/${c.id}/audio`} />
+                    <AudioPlayer url={c.audio_url} />
                   </div>
                 )}
               </li>

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { api, type CampaignStat, type Integrations, type TrackingNumber, type User } from "../api";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { api, STATUS_COLORS, type CampaignStat, type TrackingNumber, type User } from "../api";
 import { useAuth } from "../auth";
 import AddNumberWizard from "../components/AddNumberWizard";
+import { useBulkDelete } from "../hooks/useBulkDelete";
+import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
 import { Checkbox } from "../components/ui/Checkbox";
@@ -10,7 +12,7 @@ import {
   Card, Empty, ErrorNote, Spinner, Td, Th, fmtPhone,
 } from "../components/ui";
 
-type Tab = "numbers" | "campaigns" | "team" | "integrations";
+type Tab = "numbers" | "campaigns" | "statuses" | "team" | "integrations";
 
 export default function Settings() {
   const { user } = useAuth();
@@ -29,6 +31,7 @@ export default function Settings() {
           [
             ["numbers", "Tracking numbers"],
             ["campaigns", "Campaigns"],
+            ["statuses", "Statuses"],
             // Team and Integrations are not just hidden -- the server 404s
             // both routes for anyone but the owner account, so there is
             // nothing to fetch even if someone forces a tab open by hand.
@@ -57,6 +60,7 @@ export default function Settings() {
       <div className="mt-4">
         {tab === "numbers" && <NumbersTab />}
         {tab === "campaigns" && <CampaignsTab />}
+        {tab === "statuses" && <StatusesTab />}
         {tab === "team" && isOwner && <TeamTab />}
         {tab === "integrations" && isOwner && <IntegrationsTab />}
       </div>
@@ -72,24 +76,18 @@ const BTN =
 /* ------------------------------------------------------------- numbers */
 
 function NumbersTab() {
-  const [rows, setRows] = useState<TrackingNumber[] | null>(null);
-  const [campaigns, setCampaigns] = useState<CampaignStat[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
   const [wizard, setWizard] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [toggling, setToggling] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    Promise.all([api.numbers(), api.campaignStats()])
-      .then(([n, c]) => {
-        setRows(n);
-        setCampaigns(c);
-      })
-      .catch((e) => setError(e.message));
-  }, []);
-
-  useEffect(load, [load]);
+  const { data, error: loadError, reload: load } = useLoad(
+    () => Promise.all([api.numbers(), api.campaignStats()]),
+    []
+  );
+  const [rows, campaigns] = data ?? [null, []];
+  const error = loadError || mutationError;
 
   async function saveDestination(id: string) {
     try {
@@ -97,7 +95,7 @@ function NumbersTab() {
       setEditing(null);
       load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not update");
+      setMutationError(e instanceof Error ? e.message : "Could not update");
     }
   }
 
@@ -108,7 +106,7 @@ function NumbersTab() {
       await api.updateNumber(n.id, { [field]: !n[field] });
       load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not update");
+      setMutationError(e instanceof Error ? e.message : "Could not update");
     } finally {
       setToggling(null);
     }
@@ -126,10 +124,11 @@ function NumbersTab() {
       await api.releaseNumber(n.id);
       load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not release number");
+      setMutationError(e instanceof Error ? e.message : "Could not release number");
     }
   }
 
+  if (loadError) return <div><ErrorNote message={loadError} /></div>;
   if (!rows) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;
 
   return (
@@ -271,37 +270,26 @@ function Pill({ children }: { children: ReactNode }) {
 /* ----------------------------------------------------------- campaigns */
 
 function CampaignsTab() {
-  const [rows, setRows] = useState<CampaignStat[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState({ name: "", list_name: "", mailed_at: "", mailed_count: "" });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState({ name: "", list_name: "", mailed_at: "", mailed_count: "" });
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(() => {
-    api.campaignStats().then(setRows).catch((e) => setError(e.message));
-  }, []);
-  useEffect(load, [load]);
+  const { data: rows, error: loadError, reload: load } = useLoad(() => api.campaignStats(), []);
 
-  const ids = (rows ?? []).map((c) => c.id);
+  const ids = useMemo(() => (rows ?? []).map((c) => c.id), [rows]);
   const { selected, toggle, toggleAll, clear, allSelected, someSelected } = useSelection(ids);
 
-  async function deleteSelected() {
-    const targets = [...selected];
-    if (
-      !confirm(
-        `Delete ${targets.length} campaign${targets.length === 1 ? "" : "s"}? ` +
-          `This permanently removes its leads and call/text history. This cannot be undone. ` +
-          `A campaign with an active tracking number is skipped -- release the number first.`
-      )
-    )
-      return;
-    setDeleting(true);
-    setError(null);
-    try {
-      const res = await api.bulkDeleteCampaigns(targets);
+  const { deleting, execute: deleteSelected } = useBulkDelete(
+    api.bulkDeleteCampaigns,
+    (n) =>
+      `Delete ${n} campaign${n === 1 ? "" : "s"}? This permanently removes its leads and ` +
+      `call/text history. This cannot be undone. A campaign with an active tracking number ` +
+      `is skipped -- release the number first.`,
+    setError,
+    (res) => {
       if (res.blocked.length > 0) {
         setError(
           `${res.blocked.length} campaign${res.blocked.length === 1 ? "" : "s"} ` +
@@ -310,12 +298,8 @@ function CampaignsTab() {
       }
       clear();
       load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not delete campaigns");
-    } finally {
-      setDeleting(false);
     }
-  }
+  );
 
   function startEdit(c: CampaignStat) {
     setEditingId(c.id);
@@ -370,7 +354,7 @@ function CampaignsTab() {
 
   return (
     <>
-      {error && <div className="mb-4"><ErrorNote message={error} /></div>}
+      {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
 
       <Card className="p-5">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
@@ -431,7 +415,7 @@ function CampaignsTab() {
         <BulkActionBar
           count={selected.size}
           onClear={clear}
-          onDelete={deleteSelected}
+          onDelete={() => deleteSelected([...selected])}
           deleting={deleting}
           noun="campaign"
         />
@@ -569,17 +553,138 @@ function CampaignsTab() {
 
 /* ---------------------------------------------------------------- team */
 
+/* ------------------------------------------------------------ statuses */
+
+function StatusesTab() {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState("");
+  const [color, setColor] = useState<string>(STATUS_COLORS[0]);
+
+  const { data: rows, error: loadError, reload: load } = useLoad(() => api.leadStatuses(), []);
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.createLeadStatus(name.trim(), color);
+      setName("");
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add status");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string, label: string) {
+    if (!confirm(`Delete the "${label}" status? Leads using it must be moved first.`)) return;
+    try {
+      await api.deleteLeadStatus(id);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not delete status");
+    }
+  }
+
+  return (
+    <>
+      {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
+
+      <Card className="p-5">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+          Add a status
+        </h2>
+        <p className="mt-1 text-xs text-t-muted">
+          New / Qualified / Lost always exist and drive your qualified rate.
+          Anything you add here is just an extra outcome to choose from, like
+          "Not interested" or "Maybe later" -- it never affects that rate.
+        </p>
+        <form onSubmit={add} className="mt-4 flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">Name</span>
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Not interested"
+              className={INPUT}
+            />
+          </label>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">Color</span>
+            <div className="flex items-center gap-1.5 py-2">
+              {STATUS_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-label={`Use color ${c}`}
+                  onClick={() => setColor(c)}
+                  className="h-6 w-6 rounded-full"
+                  style={{
+                    background: c,
+                    outline: color === c ? "2px solid var(--b-focus)" : "none",
+                    outlineOffset: "2px",
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+          <button type="submit" disabled={busy} className={BTN}>
+            {busy ? "Adding…" : "Add status"}
+          </button>
+        </form>
+      </Card>
+
+      <Card className="mt-4 overflow-hidden">
+        {!rows ? (
+          <div className="flex justify-center py-10"><Spinner /></div>
+        ) : rows.length === 0 ? (
+          <Empty title="No custom statuses yet" hint="Add one above." />
+        ) : (
+          <table className="w-full border-collapse">
+            <thead>
+              <tr>
+                <Th>Name</Th>
+                <Th></Th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((s) => (
+                <tr key={s.id}>
+                  <Td className="font-medium">
+                    <span
+                      className="mr-2 inline-block h-2.5 w-2.5 rounded-full"
+                      style={{ background: s.color }}
+                    />
+                    {s.name}
+                  </Td>
+                  <Td>
+                    <button
+                      onClick={() => remove(s.id, s.name)}
+                      className="text-sm text-[var(--semantic-error)] hover:underline"
+                    >
+                      Delete
+                    </button>
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </>
+  );
+}
+
 function TeamTab() {
   const { user: me } = useAuth();
-  const [rows, setRows] = useState<User[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ email: "", full_name: "", role: "member" });
 
-  const load = useCallback(() => {
-    api.users().then(setRows).catch((e) => setError(e.message));
-  }, []);
-  useEffect(load, [load]);
+  const { data: rows, error: loadError, reload: load } = useLoad(() => api.users(), []);
 
   async function invite(e: FormEvent) {
     e.preventDefault();
@@ -612,7 +717,7 @@ function TeamTab() {
 
   return (
     <>
-      {error && <div className="mb-4"><ErrorNote message={error} /></div>}
+      {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
 
       <Card className="p-5">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
@@ -710,13 +815,8 @@ function TeamTab() {
 /* -------------------------------------------------------- integrations */
 
 function IntegrationsTab() {
-  const [data, setData] = useState<Integrations | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { data, error } = useLoad(() => api.integrations(), []);
   const [copied, setCopied] = useState<string | null>(null);
-
-  useEffect(() => {
-    api.integrations().then(setData).catch((e) => setError(e.message));
-  }, []);
 
   async function copy(label: string, text: string) {
     try {

@@ -133,22 +133,23 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status, note: note || null }),
     }),
-  labels: () => request<Label[]>("/labels"),
-  createLabel: (name: string, color: string) =>
-    request<Label>("/labels", { method: "POST", body: JSON.stringify({ name, color }) }),
-  deleteLabel: (id: string) => request<{ id: string }>(`/labels/${id}`, { method: "DELETE" }),
-  setLeadLabels: (leadId: string, labelIds: string[]) =>
-    request<{ label_ids: string[] }>(`/leads/${leadId}/labels`, {
-      method: "PUT",
-      body: JSON.stringify({ label_ids: labelIds }),
-    }),
+  leadStatuses: () => request<CustomStatus[]>("/lead-statuses"),
+  createLeadStatus: (name: string, color: string) =>
+    request<CustomStatus>("/lead-statuses", { method: "POST", body: JSON.stringify({ name, color }) }),
+  deleteLeadStatus: (id: string) =>
+    request<{ id: string }>(`/lead-statuses/${id}`, { method: "DELETE" }),
 };
 
-export type LeadStatus = "new" | "qualified" | "lost";
+/** New/Qualified/Lost are the fixed outcomes that drive the KPI math in
+ *  stats.ts -- a tenant's custom statuses (CustomStatus below) are always
+ *  extra buckets on top of these three, never a KPI input themselves. */
+export const BUILTIN_STATUSES = ["new", "qualified", "lost"] as const;
 
-export type Label = { id: string; name: string; color: string };
+export type LeadStatus = string;
 
-export const LABEL_COLORS = [
+export type CustomStatus = { id: string; name: string; color: string };
+
+export const STATUS_COLORS = [
   "#2563eb", "#0f9d58", "#d97706", "#dc2626",
   "#7c3aed", "#0891b2", "#db2777", "#64748b",
 ] as const;
@@ -262,7 +263,6 @@ export interface Recording {
   campaign_name: string;
   tracking_number: string | null;
   audio_url?: string;
-  labels: Label[];
 }
 
 export interface Campaign {
@@ -294,7 +294,6 @@ export interface Lead {
   contact_count: number;
   call_count: number;
   sms_count: number;
-  labels: Label[];
 }
 
 export interface Contact {

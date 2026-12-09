@@ -25,6 +25,7 @@ export default function Recordings() {
     () => api.recordings(campaignId ? { campaign_id: campaignId } : {}),
     [campaignId]
   );
+  const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
 
   const ids = useMemo(() => (rows ?? []).map((r) => r.id), [rows]);
   const { selected, toggle, toggleAll, clear, allSelected, someSelected } = useSelection(ids);
@@ -132,7 +133,7 @@ export default function Recordings() {
                     <Td className="text-t-muted">
                       {r.was_answered === null ? "—" : r.was_answered ? "Yes" : "No"}
                     </Td>
-                    <Td><StatusBadge status={r.lead_status} /></Td>
+                    <Td><StatusBadge status={r.lead_status} color={customStatuses?.find((s) => s.name === r.lead_status)?.color} /></Td>
                     <Td onClick={(e) => e.stopPropagation()}>
                       {r.audio_url ? <AudioPlayer url={r.audio_url} /> : <span className="text-t-muted">—</span>}
                     </Td>
