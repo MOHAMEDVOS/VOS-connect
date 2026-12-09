@@ -167,9 +167,10 @@ export const api = {
     request<{ id: string }>(`/lead-statuses/${id}`, { method: "DELETE" }),
 };
 
-/** New/Interested/Not interested are the fixed outcomes that drive the KPI math in
- *  stats.ts -- a tenant's custom statuses (CustomStatus below) are always
- *  extra buckets on top of these three, never a KPI input themselves. */
+/** The five built-in statuses. New, Interested and Not interested drive the KPI math
+ *  in stats.ts. "needs follow-up" and "needs manual review" are set by the call
+ *  transcript job or by a person, and are not KPI inputs. A tenant's custom statuses
+ *  (CustomStatus below) are extra buckets on top, never a KPI input themselves. */
 export const BUILTIN_STATUSES = ["new", "interested", "not interested", "needs follow-up", "needs manual review"] as const;
 
 export type LeadStatus = string;

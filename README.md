@@ -104,6 +104,7 @@ never paid for twice, even if Twilio sends the recording callback again.
 
 The AI also sets the lead's status from that verdict: interested, not interested,
 needs follow-up, or needs manual review. It never overwrites a status a person chose.
+Calls recorded before the keys were set are not transcribed automatically; press Transcribe on them.
 
 The **Transcribe** button is still there (admins only, because it is billed). Use it
 to retry a failed transcript. Set `ASSEMBLYAI_API_KEY` and `GROQ_API_KEY`; until both

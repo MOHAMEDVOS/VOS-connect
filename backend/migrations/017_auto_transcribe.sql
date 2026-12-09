@@ -22,6 +22,7 @@ AS $$
     RETURNING id, contacts.tenant_id;
 $$;
 
+REVOKE ALL ON FUNCTION attach_call_recording(text, text, text, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION attach_call_recording(text, text, text, integer) TO resva_app;
 
 -- These two become built-in statuses (set by auto-transcribe). A tenant that already
