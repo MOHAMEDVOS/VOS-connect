@@ -154,21 +154,24 @@ async def claim_job(conn: asyncpg.Connection, tenant_id: UUID, contact_id: UUID)
 
 async def _apply_lead_status(conn: asyncpg.Connection, tenant_id: UUID, contact_id: UUID, new_status: str) -> None:
     """Set the call's lead to the AI's status, unless a person chose the current one."""
+    # Two statements on purpose: after waiting for the lock, a person's commit must
+    # be visible to the second read. A subquery in the locking statement would use
+    # the snapshot from before the wait.
     row = await conn.fetchrow(
         """
-        SELECT l.id, l.status,
-               (SELECT e.changed_by IS NULL AND e.note = $2
-                FROM lead_status_events e WHERE e.lead_id = l.id
-                ORDER BY e.changed_at DESC LIMIT 1) AS last_by_ai
-        FROM leads l JOIN contacts c ON c.lead_id = l.id
-        WHERE c.id = $1
-        FOR UPDATE OF l
+        SELECT l.id, l.status FROM leads l JOIN contacts c ON c.lead_id = l.id
+        WHERE c.id = $1 FOR UPDATE OF l
         """,
-        contact_id, AI_NOTE,
+        contact_id,
     )
     if row is None or row["status"] == new_status:
         return
-    if row["status"] != "new" and row["last_by_ai"] is not True:
+    last = await conn.fetchrow(
+        "SELECT changed_by, note FROM lead_status_events WHERE lead_id = $1 ORDER BY changed_at DESC LIMIT 1",
+        row["id"],
+    )
+    last_by_ai = last is not None and last["changed_by"] is None and last["note"] == AI_NOTE
+    if row["status"] != "new" and not last_by_ai:
         return
     await conn.execute(
         """

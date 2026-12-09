@@ -3,7 +3,7 @@
 Runs against a live Postgres so the row-level policies are genuinely exercised;
 mocking the database would hide the one class of bug that matters most here.
 """
-import base64, hashlib, hmac, os, pathlib, subprocess, sys
+import base64, hashlib, hmac, os, pathlib, subprocess, sys, time
 
 os.environ["DATABASE_URL"] = "postgresql://resva_app:resva_local_dev@localhost:5432/resva_e2e"
 os.environ["TWILIO_AUTH_TOKEN"] = "test_auth_token"
@@ -908,6 +908,25 @@ _, k9b = new_lead_call(lead_id=lead9)
 transcribe_as(k9b, "interested")
 check("a lead already at the target status gets no duplicate event", status_event_count(lead9) == events9 == 1,
       status_event_count(lead9))
+
+# Race: a person's status change commits while the job waits for the lead's lock.
+# The job must see the person's event, not the AI event it had before the wait.
+lead10, k10 = new_lead_call()
+transcribe_as(k10, "interested")
+_, k10b = new_lead_call(lead_id=lead10)
+holder = subprocess.Popen(["psql", "-q", "-d", "resva_e2e", "-v", "ON_ERROR_STOP=1", "-c",
+    f"BEGIN; SELECT 1 FROM leads WHERE id='{lead10}' FOR UPDATE; SELECT pg_sleep(3); "
+    f"UPDATE leads SET status='not interested' WHERE id='{lead10}'; "
+    f"INSERT INTO lead_status_events (tenant_id,lead_id,from_status,to_status,changed_by) "
+    f"VALUES ('{TENANT_A}','{lead10}','interested','not interested','{user_id}'); COMMIT;"],
+    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(1)   # the holder has the lock; the job's status read now has to wait for it
+transcribe_as(k10b, "callback_requested")
+holder.wait()
+check("a person's status committed during the job's wait is not overwritten",
+      lead_status(lead10) == "not interested", lead_status(lead10))
+check("and the AI adds no event over the person's",
+      psql_value(f"SELECT count(*) FROM lead_status_events WHERE lead_id='{lead10}' AND changed_by IS NULL") == "1")
 
 psql("DELETE FROM contacts WHERE provider_event_id LIKE 'p6-%'")
 psql("DELETE FROM leads WHERE phone_e164 LIKE '+1555600%'")   # later sections count leads by status
