@@ -81,8 +81,11 @@ export const api = {
     request<Campaign>("/campaigns", { method: "POST", body: JSON.stringify(body) }),
   updateCampaign: (id: string, body: Partial<NewCampaign>) =>
     request<Campaign>(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  leads: (params: { campaign_id?: string; status?: string } = {}) =>
-    request<Lead[]>(`/leads${toQuery(params)}`),
+  leads: (params: { campaign_id?: string; status?: string; needs_attention?: boolean } = {}) =>
+    request<Lead[]>(`/leads${toQuery({
+      ...params,
+      needs_attention: params.needs_attention === undefined ? undefined : String(params.needs_attention),
+    })}`),
   lead: (id: string) => request<LeadDetail>(`/leads/${id}`),
 
   numbers: () => request<TrackingNumber[]>("/numbers"),
@@ -294,6 +297,7 @@ export interface Lead {
   contact_count: number;
   call_count: number;
   sms_count: number;
+  needs_attention: boolean;
 }
 
 export interface Contact {

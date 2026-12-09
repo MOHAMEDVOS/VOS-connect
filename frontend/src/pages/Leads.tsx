@@ -15,12 +15,17 @@ export default function Leads() {
   const [params, setParams] = useSearchParams();
   const status = params.get("status") ?? "";
   const campaignId = params.get("campaign_id") ?? undefined;
+  const needsAttention = params.get("needs_attention") === "true";
 
   const [mutationError, setMutationError] = useState<string | null>(null);
 
   const { data: rows, error: loadError, reload: load, setData } = useLoad(
-    () => api.leads({ ...(status ? { status } : {}), ...(campaignId ? { campaign_id: campaignId } : {}) }),
-    [status, campaignId]
+    () => api.leads({
+      ...(status ? { status } : {}),
+      ...(campaignId ? { campaign_id: campaignId } : {}),
+      ...(needsAttention ? { needs_attention: true } : {}),
+    }),
+    [status, campaignId, needsAttention]
   );
   const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
   const options = statusOptions(customStatuses ?? []);
@@ -58,7 +63,7 @@ export default function Leads() {
       </p>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {filters.map((f) => (
             <button
               key={f.key}
@@ -76,6 +81,20 @@ export default function Leads() {
               {f.label}
             </button>
           ))}
+          <button
+            onClick={() => {
+              const next = new URLSearchParams(params);
+              needsAttention ? next.delete("needs_attention") : next.set("needs_attention", "true");
+              setParams(next, { replace: true });
+            }}
+            className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
+              needsAttention
+                ? "bg-[var(--semantic-error)] text-[var(--t-on-primary)]"
+                : "border border-b-subtle bg-surface-card text-t-secondary transition-colors hover:bg-[var(--hover-overlay)]"
+            }`}
+          >
+            Needs attention
+          </button>
         </div>
 
         <BulkActionBar
@@ -142,6 +161,14 @@ export default function Leads() {
                       >
                         {fmtPhone(l.phone_e164)}
                       </Link>
+                      {l.needs_attention && (
+                        <span
+                          className="ml-2 inline-block h-2 w-2 rounded-full align-middle"
+                          style={{ background: "var(--semantic-error)" }}
+                          aria-label="Needs attention"
+                          title="Needs attention"
+                        />
+                      )}
                     </Td>
                     <Td className="text-t-muted">{l.campaign_name}</Td>
                     <Td className="tabular text-t-muted">
