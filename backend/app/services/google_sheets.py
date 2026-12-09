@@ -158,7 +158,16 @@ def create_formatted_sheet(
             "properties": {"sheetId": 0, "gridProperties": {"frozenRowCount": first_data_row}},
             "fields": "gridProperties.frozenRowCount",
         }},
+        {"updateDimensionProperties": {
+            "range": {"sheetId": 0, "dimension": "ROWS", "startIndex": HEADER_ROW_INDEX, "endIndex": first_data_row},
+            "properties": {"pixelSize": 30}, "fields": "pixelSize",
+        }},
     ]
+    if rows:
+        requests.append({"updateDimensionProperties": {
+            "range": {"sheetId": 0, "dimension": "ROWS", "startIndex": first_data_row, "endIndex": first_data_row + len(rows)},
+            "properties": {"pixelSize": 28}, "fields": "pixelSize",
+        }})
 
     if data_rows:
         last_row = first_data_row + len(data_rows)
@@ -215,6 +224,23 @@ def create_formatted_sheet(
     }})
 
     sheets.spreadsheets().batchUpdate(spreadsheetId=sheet_id, body={"requests": requests}).execute()
+
+    # autoResizeDimensions fits columns to content exactly, which reads as
+    # cramped (values touching the next column). Pad every column out by a
+    # fixed margin in a second pass, once the auto-fit widths are known.
+    sheet_meta = sheets.spreadsheets().get(
+        spreadsheetId=sheet_id, fields="sheets.data.columnMetadata",
+    ).execute()
+    column_widths = sheet_meta["sheets"][0]["data"][0]["columnMetadata"]
+    padding_requests = [
+        {"updateDimensionProperties": {
+            "range": {"sheetId": 0, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1},
+            "properties": {"pixelSize": column_widths[i]["pixelSize"] + 28},
+            "fields": "pixelSize",
+        }}
+        for i in range(n_cols)
+    ]
+    sheets.spreadsheets().batchUpdate(spreadsheetId=sheet_id, body={"requests": padding_requests}).execute()
 
     drive.permissions().create(
         fileId=sheet_id,
