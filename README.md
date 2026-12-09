@@ -17,7 +17,7 @@ React (Vite + TS) + Tailwind · FastAPI · PostgreSQL · Docker → Railway
 
 | Screen | What it is for |
 |---|---|
-| **Campaigns** | Response, qualified and answer rate, average call length, and the busiest hour and day per mail list, for any date range |
+| **Campaigns** | Response, interested and answer rate, average call length, and the busiest hour and day per mail list, for any date range |
 | **All leads** | Every homeowner who made contact, filterable by outcome |
 | **Lead detail** | Full contact history, recordings, per-call transcripts with an AI summary, team notes, and the outcome dropdown |
 | **Recordings** | Every call and text in one place, filterable by campaign and searchable by phone number |

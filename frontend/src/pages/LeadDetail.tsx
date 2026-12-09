@@ -91,7 +91,7 @@ export default function LeadDetail() {
           Outcome
         </h2>
         <p className="text-[14px] text-t-muted font-medium tracking-tight">
-          Set by your team — this is what drives the qualified rate.
+          Set by your team — this is what drives the interested rate.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {options.map((s) => (

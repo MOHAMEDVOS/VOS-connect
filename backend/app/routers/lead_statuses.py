@@ -1,7 +1,7 @@
 """Tenant-defined extra statuses a lead can be set to, alongside the fixed
-New / Qualified / Lost outcomes that drive the KPI math -- see
+New / Interested / Not interested outcomes that drive the KPI math -- see
 app.models.schemas.BUILTIN_STATUSES. A custom status never counts toward
-qualified_rate; it is just an extra bucket to filter and report by.
+interested_rate; it is just an extra bucket to filter and report by.
 """
 
 from uuid import UUID

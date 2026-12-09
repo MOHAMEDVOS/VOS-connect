@@ -6,7 +6,7 @@ platform-owned tracking number instead of the client's real number. The
 tracking number captures the first contact for attribution, then hands the
 call straight to the client's real destination number -- the client ends up
 talking to the homeowner's real number, not staying routed through us. Lead
-and campaign data gets tracked for KPI reporting (response rate, qualified
+and campaign data gets tracked for KPI reporting (response rate, interested
 rate, conversion rate per campaign/list).
 
 Built directly on Twilio (voice + messaging). CallRail was evaluated early on

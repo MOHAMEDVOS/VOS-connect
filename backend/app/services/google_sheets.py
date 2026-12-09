@@ -27,8 +27,8 @@ _PALE_BLUE = {"red": 0.906, "green": 0.929, "blue": 0.953}   # even data rows
 # Status / flag color pairs: (background, text). Anything not listed (a
 # tenant's own custom status) falls back to _STATUS_DEFAULT.
 _STATUS_COLORS = {
-    "qualified": ({"red": 0.816, "green": 0.925, "blue": 0.843}, {"red": 0.102, "green": 0.408, "blue": 0.165}),
-    "lost":      ({"red": 0.980, "green": 0.827, "blue": 0.823}, {"red": 0.635, "green": 0.122, "blue": 0.122}),
+    "interested": ({"red": 0.816, "green": 0.925, "blue": 0.843}, {"red": 0.102, "green": 0.408, "blue": 0.165}),
+    "not interested": ({"red": 0.980, "green": 0.827, "blue": 0.823}, {"red": 0.635, "green": 0.122, "blue": 0.122}),
     "new":       ({"red": 0.816, "green": 0.878, "blue": 0.973}, {"red": 0.102, "green": 0.282, "blue": 0.573}),
 }
 _STATUS_DEFAULT = ({"red": 0.918, "green": 0.902, "blue": 0.973}, {"red": 0.329, "green": 0.235, "blue": 0.573})

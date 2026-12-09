@@ -1,6 +1,6 @@
 import { BUILTIN_STATUSES, type CustomStatus, type LeadStatus } from "../../api";
 
-/** The dropdown always offers New/Qualified/Lost first, then whatever
+/** The dropdown always offers New/Interested/Not interested first, then whatever
  *  custom statuses this tenant has defined in Settings. */
 export function statusOptions(customStatuses: CustomStatus[]): string[] {
   return [...BUILTIN_STATUSES, ...customStatuses.map((s) => s.name)];

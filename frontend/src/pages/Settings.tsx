@@ -651,7 +651,7 @@ function StatusesTab() {
           Add a status
         </h2>
         <p className="mt-1 text-[13px] text-t-secondary">
-          New / Qualified / Lost always exist and drive your qualified rate.
+          New / Interested / Not interested always exist and drive your interested rate.
           Anything you add here is just an extra outcome to choose from, like
           "Not interested" or "Maybe later" -- it never affects that rate.
         </p>

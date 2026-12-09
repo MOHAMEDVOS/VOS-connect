@@ -50,8 +50,8 @@ export default function CampaignDetail() {
           <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
             <StatTile label="Response rate" value={fmtPct(stat.response_rate)}
               sub={`${stat.leads} responded${inRange ? " in range" : ""}`} accent={STAGE.leads} />
-            <StatTile label="Qualified rate" value={fmtPct(stat.qualified_rate)}
-              sub={`${stat.qualified} qualified`} accent={STAGE.qualified} />
+            <StatTile label="Interested rate" value={fmtPct(stat.interested_rate)}
+              sub={`${stat.interested} interested`} accent={STAGE.interested} />
             <StatTile label="Answer rate" value={fmtPct(stat.answer_rate)} sub={answeredSub(stat)} />
             <StatTile label="Avg call length" value={fmtDuration(stat.avg_call_seconds)}
               sub="answered calls only" />

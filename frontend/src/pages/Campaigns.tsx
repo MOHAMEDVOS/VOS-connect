@@ -9,14 +9,14 @@ import {
 } from "../components/ui";
 
 /** Mailed is excluded from the chart -- at 10-100x the other values it would
- *  flatten them on a shared scale. Lost uses the reserved status red, not the
+ *  flatten them on a shared scale. Not interested uses the reserved status red, not the
  *  funnel ramp, since it's a triage outcome, not a funnel step. */
 function MiniFunnelChart({ stat }: { stat: CampaignStat }) {
-  const lostRate = stat.leads > 0 ? stat.lost / stat.leads : null;
+  const notInterestedRate = stat.leads > 0 ? stat.not_interested / stat.leads : null;
   const bars = [
     { label: "Contacted", value: stat.leads, color: "var(--chart-primary)" },
-    { label: "Qualified", value: stat.qualified, color: STAGE.qualified },
-    { label: "Lost", value: stat.lost, color: "var(--chart-negative)" },
+    { label: "Interested", value: stat.interested, color: STAGE.interested },
+    { label: "Not interested", value: stat.not_interested, color: "var(--chart-negative)" },
   ];
   const max = Math.max(...bars.map((b) => b.value), 1);
   const CHART_H = 120;
@@ -57,12 +57,12 @@ function MiniFunnelChart({ stat }: { stat: CampaignStat }) {
 
       <div className="mt-5 flex flex-col gap-2 border-t border-b-divider pt-4">
         <div className="flex items-center justify-between text-[13px]">
-          <span className="text-t-muted">Qualified rate</span>
-          <span className="tabular font-medium text-t-primary">{fmtPct(stat.qualified_rate)}</span>
+          <span className="text-t-muted">Interested rate</span>
+          <span className="tabular font-medium text-t-primary">{fmtPct(stat.interested_rate)}</span>
         </div>
         <div className="flex items-center justify-between text-[13px]">
-          <span className="text-t-muted">Lost rate</span>
-          <span className="tabular font-medium text-[var(--chart-negative)]">{fmtPct(lostRate)}</span>
+          <span className="text-t-muted">Not interested rate</span>
+          <span className="tabular font-medium text-[var(--chart-negative)]">{fmtPct(notInterestedRate)}</span>
         </div>
 
       </div>
@@ -105,9 +105,9 @@ export default function Campaigns() {
         <StatTile label="Response rate" value={fmtPct(summary.response_rate)}
           sub={`${summary.leads.toLocaleString()} of ${summary.mailed.toLocaleString()} mailed`}
           accent={STAGE.leads} />
-        <StatTile label="Qualified rate" value={fmtPct(summary.qualified_rate)}
-          sub={`${summary.qualified.toLocaleString()} of ${summary.leads.toLocaleString()} leads`}
-          accent={STAGE.qualified} />
+        <StatTile label="Interested rate" value={fmtPct(summary.interested_rate)}
+          sub={`${summary.interested.toLocaleString()} of ${summary.leads.toLocaleString()} leads`}
+          accent={STAGE.interested} />
         <StatTile label="Answer rate" value={fmtPct(summary.answer_rate)} sub={answeredSub(summary)} />
         <StatTile label="Avg call length" value={fmtDuration(summary.avg_call_seconds)}
           sub="answered calls only" />
@@ -129,7 +129,7 @@ export default function Campaigns() {
                     <Th>Mailed</Th>
                     <Th>Contacted</Th>
                     <Th>Response</Th>
-                    <Th>Qualified</Th>
+                    <Th>Interested</Th>
                     <Th>Answered</Th>
                     <Th>Avg call</Th>
                   </tr>
@@ -158,7 +158,7 @@ export default function Campaigns() {
                       <Td className="tabular">{c.mailed_count.toLocaleString()}</Td>
                       <Td className="tabular font-semibold">{c.leads}</Td>
                       <Td><Rate value={c.response_rate} /></Td>
-                      <Td><Rate value={c.qualified_rate} /></Td>
+                      <Td><Rate value={c.interested_rate} /></Td>
                       <Td className="tabular">{fmtPct(c.answer_rate)}</Td>
                       <Td className="tabular">{fmtDuration(c.avg_call_seconds)}</Td>
                     </tr>

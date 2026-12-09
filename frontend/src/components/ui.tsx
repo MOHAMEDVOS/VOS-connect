@@ -14,7 +14,7 @@ import { Card } from "./ui/Card";
    "converted" outcome tracked here, that lives in the client's own CRM. */
 export const STAGE = {
   leads: "var(--funnel-1)",
-  qualified: "var(--funnel-3)",
+  interested: "var(--funnel-3)",
 } as const;
 
 /** A headline number. A single magnitude is a stat tile, not a chart. */
@@ -52,8 +52,8 @@ export function StatTile({
 const STATUS_STYLE: Record<LeadStatus, { bg: string; fg: string; label: string }> = {
   // Status colours are reserved and always ship with their label, never colour alone.
   new: { bg: "var(--surface-soft)", fg: "var(--t-muted)", label: "New" },
-  qualified: { bg: "var(--badge-bg)", fg: "var(--badge-text)", label: "Qualified" },
-  lost: { bg: "var(--semantic-error-bg)", fg: "var(--semantic-error)", label: "Lost" },
+  interested: { bg: "var(--badge-bg)", fg: "var(--badge-text)", label: "Interested" },
+  "not interested": { bg: "var(--semantic-error-bg)", fg: "var(--semantic-error)", label: "Not interested" },
 };
 
 export function StatusBadge({ status, color }: { status: LeadStatus; color?: string }) {

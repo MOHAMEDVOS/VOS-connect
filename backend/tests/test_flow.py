@@ -163,17 +163,17 @@ check("Client B sees none of them", len(leads_b) == 0, leads_b)
 lead_a_id = leads_a[0]["id"]
 r = client.get(f"/api/leads/{lead_a_id}", headers=hdrb)
 check("Client B cannot fetch A's lead by id", r.status_code == 404, r.status_code)
-r = client.patch(f"/api/leads/{lead_a_id}/status", headers=hdrb, json={"status": "qualified"})
+r = client.patch(f"/api/leads/{lead_a_id}/status", headers=hdrb, json={"status": "interested"})
 check("Client B cannot change A's lead status", r.status_code == 404, r.status_code)
 
 print("\n10. Lead status updates and is audited")
 r = client.patch(f"/api/leads/{lead_a_id}/status", headers=hdr,
-                 json={"status": "qualified", "note": "wants a valuation"})
-check("status updated", r.json()["data"]["status"] == "qualified", r.json())
+                 json={"status": "interested", "note": "wants a valuation"})
+check("status updated", r.json()["data"]["status"] == "interested", r.json())
 out = psql("SELECT from_status,to_status FROM lead_status_events")
-check("audit event written", "new" in out.stdout and "qualified" in out.stdout, out.stdout)
+check("audit event written", "new" in out.stdout and "interested" in out.stdout, out.stdout)
 s = client.get("/api/stats/campaigns", headers=hdr).json()["data"][0]
-check("qualified rate now 1/2", s["qualified_rate"] == 0.5, s)
+check("interested rate now 1/2", s["interested_rate"] == 0.5, s)
 
 print("\n11. No token means no data")
 check("401 without a token", client.get("/api/leads").status_code == 401)
@@ -429,24 +429,24 @@ print("\n21. Custom lead statuses: CRUD and the in-use delete guard")
 r = client.get("/api/lead-statuses", headers=hdr)
 check("statuses list starts empty", r.status_code == 200 and r.json()["data"] == [], r.json())
 
-r = client.post("/api/lead-statuses", headers=hdr, json={"name": "Not interested", "color": "#64748b"})
+r = client.post("/api/lead-statuses", headers=hdr, json={"name": "Maybe later", "color": "#64748b"})
 check("creating a custom status succeeds", r.status_code == 201, r.json())
 status_id = r.json()["data"]["id"]
 
-r = client.post("/api/lead-statuses", headers=hdr, json={"name": "not interested", "color": "#2563eb"})
+r = client.post("/api/lead-statuses", headers=hdr, json={"name": "maybe later", "color": "#2563eb"})
 check("duplicate status name (any case) is rejected", r.status_code == 400, r.json())
 
 r = client.post("/api/lead-statuses", headers=hdr, json={"name": "Bad", "color": "#000000"})
 check("a color outside the fixed palette is rejected", r.status_code == 422, r.json())
 
 lead_id = psql_value("SELECT id FROM leads LIMIT 1")
-r = client.patch(f"/api/leads/{lead_id}/status", headers=hdr, json={"status": "Not interested"})
-check("a lead can be set to a custom status", r.status_code == 200 and r.json()["data"]["status"] == "Not interested", r.json())
+r = client.patch(f"/api/leads/{lead_id}/status", headers=hdr, json={"status": "Maybe later"})
+check("a lead can be set to a custom status", r.status_code == 200 and r.json()["data"]["status"] == "Maybe later", r.json())
 
 r = client.delete(f"/api/lead-statuses/{status_id}", headers=hdr)
 check("deleting a status still assigned to a lead is blocked", r.status_code == 400, r.json())
 
-r = client.patch(f"/api/leads/{lead_id}/status", headers=hdr, json={"status": "qualified"})
+r = client.patch(f"/api/leads/{lead_id}/status", headers=hdr, json={"status": "interested"})
 check("moved back to a built-in status", r.status_code == 200, r.json())
 
 r = client.delete(f"/api/lead-statuses/{status_id}", headers=hdr)
@@ -465,8 +465,8 @@ before = len(r.json()["data"])
 r = client.get("/api/recordings?kind=sms", headers=hdr)
 check("kind=sms filter returns only texts", all(c["kind"] == "sms" for c in r.json()["data"]), r.json())
 
-r = client.get("/api/recordings?status=lost", headers=hdr)
-check("status filter returns only that status", all(c["lead_status"] == "lost" for c in r.json()["data"]), r.json())
+r = client.get("/api/recordings?status=not%20interested", headers=hdr)
+check("status filter returns only that status", all(c["lead_status"] == "not interested" for c in r.json()["data"]), r.json())
 
 r = client.get("/api/recordings?date_from=2099-01-01", headers=hdr)
 check("a date range with no matches returns an empty list, not an error", r.status_code == 200 and r.json()["data"] == [], r.json())
@@ -867,6 +867,35 @@ check("Groq gets bearer auth, JSON mode and the 70B model",
 check("the summary and intent come back parsed", out == ("S.", "wrong_number"), out)
 transcription.httpx.AsyncClient = _RealClient
 cfg.assemblyai_api_key = cfg.groq_api_key = ""
+
+print("\nP6. Status names: Interested / Not interested")
+r = client.post("/api/lead-statuses", headers=hdr, json={"name": "Interested", "color": "#2563eb"})
+check("'Interested' is a reserved built-in name", r.status_code == 400, r.json())
+r = client.post("/api/lead-statuses", headers=hdr, json={"name": "not INTERESTED", "color": "#2563eb"})
+check("'Not interested' is reserved too, any capitals", r.status_code == 400, r.json())
+r = client.patch(f"/api/leads/{LEAD_D1}/status", headers=hdr, json={"status": "not interested"})
+check("a lead can be set to 'not interested'", r.status_code == 200 and r.json()["data"]["status"] == "not interested", r.json())
+check("the old name is no longer a status",
+      client.patch(f"/api/leads/{LEAD_D1}/status", headers=hdr, json={"status": "lost"}).status_code == 400)
+s_d = stat_d()
+check("stats count them under the new names", (s_d["interested"], s_d["not_interested"]) == (0, 1), s_d)
+r = client.get("/api/leads?status=not%20interested", headers=hdr)
+check("the leads filter works with the new name", [x["id"] for x in r.json()["data"]] == [LEAD_D1], r.json())
+
+# Re-run migration 016 on old-style data: old names move over, history follows, and a
+# tenant's own look-alike custom status is folded in rather than left as a duplicate.
+psql(f"""
+INSERT INTO lead_statuses (tenant_id,name,color) VALUES ('{TENANT_A}','Not Interested','#64748b');
+UPDATE leads SET status='qualified' WHERE id='{LEAD_D2}';
+UPDATE leads SET status='Not Interested' WHERE id='{LEAD_D1}';
+INSERT INTO lead_status_events (tenant_id,lead_id,from_status,to_status) VALUES ('{TENANT_A}','{LEAD_D2}','new','qualified');
+""")
+r = subprocess.run(["psql","-q","-d","resva_e2e","-v","ON_ERROR_STOP=1","-f", str(pathlib.Path(here,"migrations","016_rename_statuses.sql"))], capture_output=True, text=True)
+check("migration 016 runs", r.returncode == 0, r.stderr)
+check("'qualified' leads become 'interested'", psql_value(f"SELECT status FROM leads WHERE id='{LEAD_D2}'") == "interested")
+check("a custom 'Not Interested' lead joins the built-in one", psql_value(f"SELECT status FROM leads WHERE id='{LEAD_D1}'") == "not interested")
+check("the duplicate custom status is removed", psql_value("SELECT count(*) FROM lead_statuses WHERE lower(name::text)='not interested'") == "0")
+check("status history is renamed too", psql_value(f"SELECT to_status FROM lead_status_events WHERE lead_id='{LEAD_D2}' AND from_status='new' ORDER BY changed_at DESC LIMIT 1") in ("interested",), "")
 
 print("\n24. Google Sheets export for leads and call history")
 import re

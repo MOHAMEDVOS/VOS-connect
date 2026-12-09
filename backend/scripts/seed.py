@@ -87,7 +87,7 @@ async def _demo(conn: asyncpg.Connection, tenant_id) -> None:
             phone = f"+1602{rng.randint(5550200, 5559998)}"
             when = now - timedelta(days=rng.randint(1, 40), hours=rng.randint(0, 23))
             status = rng.choices(
-                ["new", "qualified", "converted", "lost"], weights=[45, 25, 12, 18]
+                ["new", "interested", "not interested"], weights=[45, 37, 18]
             )[0]
             lead_id = await conn.fetchval(
                 """

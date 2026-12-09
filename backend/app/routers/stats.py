@@ -1,4 +1,4 @@
-"""Response rate = leads / campaigns.mailed_count. Qualified rate = qualified / leads.
+"""Response rate = leads / campaigns.mailed_count. Interested rate = interested / leads.
 No conversion tracking -- that lives in the client's own CRM.
 
 Every endpoint takes an optional date_from / date_to (inclusive). With a range:
@@ -52,8 +52,8 @@ _CONTACT_AGGREGATES = """
 _CAMPAIGN_STATS = f"""
     SELECT c.id, c.name, c.list_name, c.mailed_at, c.mailed_count,
            coalesce(l.leads, 0)     AS leads,
-           coalesce(l.qualified, 0) AS qualified,
-           coalesce(l.lost, 0)      AS lost,
+           coalesce(l.interested, 0)     AS interested,
+           coalesce(l.not_interested, 0) AS not_interested,
            coalesce(ct.calls, 0)    AS calls,
            coalesce(ct.texts, 0)    AS texts,
            coalesce(ct.answered, 0) AS answered,
@@ -63,8 +63,8 @@ _CAMPAIGN_STATS = f"""
     LEFT JOIN (
         SELECT campaign_id,
                count(*)                                   AS leads,
-               count(*) FILTER (WHERE status = 'qualified') AS qualified,
-               count(*) FILTER (WHERE status = 'lost')    AS lost
+               count(*) FILTER (WHERE status = 'interested')     AS interested,
+               count(*) FILTER (WHERE status = 'not interested') AS not_interested
         FROM leads
         WHERE {_in_range("first_contact_at")}
         GROUP BY campaign_id
@@ -85,10 +85,10 @@ def _date_range(date_from: date | None = None, date_to: date | None = None) -> t
     return date_from, date_to
 
 
-def _rates(*, leads: int, qualified: int, mailed: int) -> dict:
+def _rates(*, leads: int, interested: int, mailed: int) -> dict:
     return {
         "response_rate": round(leads / mailed, 4) if mailed else None,
-        "qualified_rate": round(qualified / leads, 4) if leads else None,
+        "interested_rate": round(interested / leads, 4) if leads else None,
     }
 
 
@@ -101,7 +101,7 @@ def _with_rates(row) -> dict:
     d = dict(row)
     return (
         d
-        | _rates(leads=d["leads"], qualified=d["qualified"], mailed=d["mailed_count"])
+        | _rates(leads=d["leads"], interested=d["interested"], mailed=d["mailed_count"])
         | _answer_rate(d)
     )
 
@@ -138,11 +138,11 @@ async def summary(user: CurrentUser = Depends(current_user), rng: tuple = Depend
     async with tenant_tx(user.tenant_id) as conn:
         row = await conn.fetchrow(
             f"""
-            SELECT c.campaigns, c.mailed, l.leads, l.qualified, ct.*
+            SELECT c.campaigns, c.mailed, l.leads, l.interested, ct.*
             FROM (SELECT count(*) AS campaigns, coalesce(sum(mailed_count), 0) AS mailed
                   FROM campaigns) c,
                  (SELECT count(*) AS leads,
-                         count(*) FILTER (WHERE status = 'qualified') AS qualified
+                         count(*) FILTER (WHERE status = 'interested') AS interested
                   FROM leads WHERE {_in_range("first_contact_at")}) l,
                  (SELECT {_CONTACT_AGGREGATES}
                   FROM contacts WHERE {_in_range("occurred_at")}) ct
@@ -152,7 +152,7 @@ async def summary(user: CurrentUser = Depends(current_user), rng: tuple = Depend
     d = dict(row)
     return ok(
         d
-        | _rates(leads=d["leads"], qualified=d["qualified"], mailed=d["mailed"])
+        | _rates(leads=d["leads"], interested=d["interested"], mailed=d["mailed"])
         | _answer_rate(d)
     )
 

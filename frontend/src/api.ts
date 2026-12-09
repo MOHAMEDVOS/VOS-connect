@@ -167,10 +167,10 @@ export const api = {
     request<{ id: string }>(`/lead-statuses/${id}`, { method: "DELETE" }),
 };
 
-/** New/Qualified/Lost are the fixed outcomes that drive the KPI math in
+/** New/Interested/Not interested are the fixed outcomes that drive the KPI math in
  *  stats.ts -- a tenant's custom statuses (CustomStatus below) are always
  *  extra buckets on top of these three, never a KPI input themselves. */
-export const BUILTIN_STATUSES = ["new", "qualified", "lost"] as const;
+export const BUILTIN_STATUSES = ["new", "interested", "not interested"] as const;
 
 export type LeadStatus = string;
 
@@ -213,13 +213,13 @@ export interface Summary {
   campaigns: number;
   mailed: number;
   leads: number;
-  qualified: number;
+  interested: number;
   calls: number;
   texts: number;
   answered: number;
   missed: number;
   response_rate: number | null;
-  qualified_rate: number | null;
+  interested_rate: number | null;
   /** answered / (answered + missed); calls with an unknown outcome are left out */
   answer_rate: number | null;
   /** answered calls only */
@@ -233,14 +233,14 @@ export interface CampaignStat {
   mailed_at: string | null;
   mailed_count: number;
   leads: number;
-  qualified: number;
-  lost: number;
+  interested: number;
+  not_interested: number;
   calls: number;
   texts: number;
   answered: number;
   missed: number;
   response_rate: number | null;
-  qualified_rate: number | null;
+  interested_rate: number | null;
   answer_rate: number | null;
   avg_call_seconds: number | null;
 }
