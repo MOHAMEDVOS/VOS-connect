@@ -3,9 +3,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.db import tenant_tx
-from app.models.schemas import BulkDeleteRequest, LeadStatusUpdate
+from app.models.schemas import BulkDeleteRequest, LeadLabelsUpdate, LeadStatusUpdate
+from app.routers.labels import fetch_labels_by_lead
+from app.routers.recordings import audio_url
 from app.services.auth_dep import CurrentUser, current_user, require_admin
-from app.services.responses import ok
+from app.services.responses import deleted_and_skipped, ok
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
@@ -46,9 +48,8 @@ async def list_leads(
             """,
             *args,
         )
-    return ok([
-        dict(r) | {"id": str(r["id"]), "campaign_id": str(r["campaign_id"])} for r in rows
-    ])
+        labels_by_lead = await fetch_labels_by_lead(conn, [r["id"] for r in rows])
+        return ok([dict(r) | {"labels": labels_by_lead.get(r["id"], [])} for r in rows])
 
 
 @router.get("/{lead_id}")
@@ -83,10 +84,10 @@ async def get_lead(lead_id: UUID, user: CurrentUser = Depends(current_user)):
         )
     return ok({
         **dict(lead),
-        "id": str(lead["id"]),
-        "tenant_id": str(lead["tenant_id"]),
-        "campaign_id": str(lead["campaign_id"]),
-        "contacts": [dict(c) | {"id": str(c["id"])} for c in contacts],
+        "contacts": [
+            dict(c) | ({"audio_url": audio_url(c["id"])} if c["recording_url"] else {})
+            for c in contacts
+        ],
         "status_history": [dict(h) for h in history],
     })
 
@@ -126,7 +127,32 @@ async def update_status(
             """,
             user.tenant_id, lead_id, previous, payload.status, payload.note, user.id,
         )
-    return ok(dict(row) | {"id": str(row["id"])})
+    return ok(dict(row))
+
+
+@router.put("/{lead_id}/labels")
+async def set_lead_labels(
+    lead_id: UUID, payload: LeadLabelsUpdate, user: CurrentUser = Depends(current_user)
+):
+    async with tenant_tx(user.tenant_id) as conn:
+        exists = await conn.fetchval("SELECT 1 FROM leads WHERE id = $1", lead_id)
+        if not exists:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead not found")
+
+        if payload.label_ids:
+            valid = await conn.fetch(
+                "SELECT id FROM labels WHERE id = ANY($1::uuid[])", payload.label_ids
+            )
+            if len(valid) != len(set(payload.label_ids)):
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, "One or more labels not found")
+
+        await conn.execute("DELETE FROM lead_labels WHERE lead_id = $1", lead_id)
+        if payload.label_ids:
+            await conn.executemany(
+                "INSERT INTO lead_labels (tenant_id, lead_id, label_id) VALUES ($1,$2,$3)",
+                [(user.tenant_id, lead_id, lid) for lid in payload.label_ids],
+            )
+    return ok({"label_ids": payload.label_ids})
 
 
 @router.post("/bulk-delete")
@@ -137,6 +163,4 @@ async def bulk_delete(payload: BulkDeleteRequest, user: CurrentUser = Depends(re
         deleted = await conn.fetch(
             "DELETE FROM leads WHERE id = ANY($1::uuid[]) RETURNING id", payload.ids
         )
-    deleted_ids = {str(r["id"]) for r in deleted}
-    skipped = [str(i) for i in payload.ids if str(i) not in deleted_ids]
-    return ok({"deleted": list(deleted_ids), "skipped": skipped})
+    return ok(deleted_and_skipped(payload.ids, deleted))

@@ -445,6 +445,32 @@ check("deleting a label succeeds", r.status_code == 200, r.json())
 r = client.get("/api/labels", headers=hdr)
 check("deleted label is gone", r.json()["data"] == [], r.json())
 
+print("\n22. Attaching labels to a lead")
+r = client.post("/api/labels", headers=hdr, json={"name": "Needs callback", "color": "#d97706"})
+label_id = r.json()["data"]["id"]
+lead_id = psql_value("SELECT id FROM leads LIMIT 1")
+
+r = client.put(f"/api/leads/{lead_id}/labels", headers=hdr, json={"label_ids": [label_id]})
+check("attaching a label to a lead succeeds", r.status_code == 200, r.json())
+
+r = client.get("/api/leads", headers=hdr)
+row = next(x for x in r.json()["data"] if x["id"] == lead_id)
+check("the lead's labels show up in the list", row["labels"] == [{"id": label_id, "name": "Needs callback", "color": "#d97706"}], row)
+
+r = client.put(f"/api/leads/{lead_id}/labels", headers=hdr, json={"label_ids": []})
+check("clearing a lead's labels succeeds", r.status_code == 200, r.json())
+
+other_tenant_label = "00000000-0000-0000-0000-000000000000"
+r = client.put(f"/api/leads/{lead_id}/labels", headers=hdr, json={"label_ids": [other_tenant_label]})
+check("an unknown/foreign label id is rejected", r.status_code == 400, r.json())
+
+r = client.put(f"/api/leads/{lead_id}/labels", headers=hdr, json={"label_ids": [label_id]})
+r = client.delete(f"/api/labels/{label_id}", headers=hdr)
+check("deleting a label that's attached to a lead still succeeds", r.status_code == 200, r.json())
+r = client.get("/api/leads", headers=hdr)
+row = next(x for x in r.json()["data"] if x["id"] == lead_id)
+check("the deleted label's attachment is gone too, not orphaned", row["labels"] == [], row)
+
 
 client.__exit__(None, None, None)
 

@@ -99,3 +99,7 @@ LABEL_COLORS = (
 class LabelCreate(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     color: str = Field(pattern="^(" + "|".join(re.escape(c) for c in LABEL_COLORS) + ")$")
+
+
+class LeadLabelsUpdate(BaseModel):
+    label_ids: list[UUID] = Field(default_factory=list, max_length=50)
