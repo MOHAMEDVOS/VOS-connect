@@ -752,6 +752,23 @@ check("without API keys the button says which one is missing",
       r.status_code == 409 and "ASSEMBLYAI_API_KEY" in r.json()["error"], r.json())
 check("and nothing was started", psql_value("SELECT count(*) FROM call_transcripts") == "0")
 
+# A recording callback starts the transcript job by itself. Auto-start fixtures:
+# a campaign and tracking number of TENANT_A that nothing else in the file uses.
+CAMP_T = "f8f817af-e577-4ff6-b8f5-4277df863d18"
+psql(f"""INSERT INTO campaigns (id,tenant_id,name,mailed_count) VALUES ('{CAMP_T}','{TENANT_A}','Auto Transcribe',10);
+INSERT INTO tracking_numbers (tenant_id,campaign_id,phone_e164,destination_e164)
+VALUES ('{TENANT_A}','{CAMP_T}','+15559995555','+15551110000');""")
+def logged_call(sid, homeowner):
+    post_twilio(client, "/webhooks/twilio/voice", {"To": "+15559995555", "From": homeowner, "CallSid": sid})
+def send_recording(sid):
+    return post_twilio(client, "/webhooks/twilio/recording",
+                       {"CallSid": sid, "RecordingUrl": f"https://api.twilio.com/rec/{sid}", "RecordingDuration": "42"})
+
+logged_call("CA_p5w_nokey", "+15557007000")
+r = send_recording("CA_p5w_nokey")
+check("a recording arrives fine with no keys set", r.status_code == 200, r.status_code)
+check("and no transcript is started for it", psql_value("SELECT count(*) FROM call_transcripts") == "0")
+
 cfg = get_settings()
 cfg.assemblyai_api_key, cfg.groq_api_key = "test-aai-key", "test-groq-key"   # fake values; the services are faked
 
@@ -936,6 +953,38 @@ check("transcript text and provider messages never appeared in any log line",
 check("deleting a call removes its transcript",
       client.post("/api/recordings/bulk-delete", headers=hdr, json={"ids": [c1]}).status_code == 200
       and psql_value(f"SELECT count(*) FROM call_transcripts WHERE contact_id='{c1}'") == "0")
+
+n_aai, n_groq = calls["aai"], calls["groq"]
+mode["intent"] = "interested"
+logged_call("CA_p5w_1", "+15557007001")
+r = send_recording("CA_p5w_1")
+contact_w1 = psql_value("SELECT id FROM contacts WHERE provider_event_id='CA_p5w_1'")
+row_w1 = psql_value(f"SELECT status FROM call_transcripts WHERE contact_id='{contact_w1}'")
+check("a recording arriving starts a transcript on its own",
+      r.status_code == 200 and row_w1 == "completed" and calls == {"aai": n_aai + 1, "groq": n_groq + 1},
+      (r.status_code, row_w1, calls))
+lead_w1 = psql_value(f"SELECT lead_id FROM contacts WHERE provider_event_id='CA_p5w_1'")
+check("and the lead status matches the verdict",
+      lead_status(lead_w1) == transcription.STATUS_FOR_INTENT[mode["intent"]], lead_status(lead_w1))
+check("the transcript belongs to the right account",
+      psql_value(f"SELECT tenant_id FROM call_transcripts WHERE contact_id='{contact_w1}'") == TENANT_A)
+
+send_recording("CA_p5w_1")
+check("Twilio resending the callback does not pay twice",
+      calls == {"aai": n_aai + 1, "groq": n_groq + 1}, calls)
+check("and adds no second status event", status_event_count(lead_w1) == 1, status_event_count(lead_w1))
+
+before_unknown = psql_value("SELECT count(*) FROM call_transcripts")
+r = send_recording("CA_p5w_never_logged")
+check("a recording for an unknown call is ignored",
+      r.status_code == 200 and psql_value("SELECT count(*) FROM call_transcripts") == before_unknown
+      and calls == {"aai": n_aai + 1, "groq": n_groq + 1}, (r.status_code, calls))
+
+psql("DELETE FROM call_transcripts WHERE contact_id IN (SELECT id FROM contacts WHERE provider_event_id LIKE 'CA_p5w_%')")
+psql("DELETE FROM contacts WHERE provider_event_id LIKE 'CA_p5w_%'")
+psql("DELETE FROM leads WHERE phone_e164 LIKE '+1555700%'")
+psql("DELETE FROM tracking_numbers WHERE phone_e164='+15559995555'")
+psql(f"DELETE FROM campaigns WHERE id='{CAMP_T}'")
 
 logging.getLogger().removeHandler(cap)
 twilio_client.fetch_recording, transcription._assemblyai_transcribe, transcription._groq_summarize = _orig

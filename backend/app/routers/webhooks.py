@@ -8,10 +8,10 @@ import logging
 from datetime import UTC, datetime
 from xml.sax.saxutils import escape
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from app.config import get_settings
-from app.services import ingest
+from app.services import ingest, transcription
 from app.services.phone import to_e164
 from app.services.signatures import verify_twilio
 from app.services.twilio_client import send_sms, webhook_url
@@ -159,8 +159,8 @@ async def twilio_voice_status(request: Request) -> Response:
 
 
 @router.post("/twilio/recording")
-async def twilio_recording(request: Request) -> Response:
-    """Recording is ready -- attach its URL to the call we already logged."""
+async def twilio_recording(request: Request, background: BackgroundTasks) -> Response:
+    """Recording is ready -- attach its URL to the call we already logged, then start its transcript."""
     form = await _twilio_form(request)
     if form is None:
         return Response(status_code=403, content="invalid signature")
@@ -172,12 +172,15 @@ async def twilio_recording(request: Request) -> Response:
         return _twiml()
 
     # The recording callback carries no To/From, so go via the call we stored.
-    await ingest.attach_recording(
+    attached = await ingest.attach_recording(
         provider="twilio",
         provider_event_id=call_sid,
         recording_url=recording_url,
         duration_seconds=_parse_int(duration),
     )
+    if attached:
+        contact_id, tenant_id = attached
+        await transcription.auto_start(background, tenant_id, contact_id)
     return _twiml()
 
 

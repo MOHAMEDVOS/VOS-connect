@@ -16,6 +16,7 @@ from uuid import UUID
 
 import asyncpg
 import httpx
+from fastapi import BackgroundTasks
 
 from app.config import get_settings
 from app.db import tenant_tx
@@ -204,6 +205,20 @@ async def _save(tenant_id: UUID, contact_id: UUID, *, lead_status: str | None = 
         )
         if lead_status:
             await _apply_lead_status(conn, tenant_id, contact_id, lead_status)
+
+
+async def auto_start(background: BackgroundTasks, tenant_id: UUID, contact_id: UUID) -> None:
+    """Queue the transcript job for a call whose recording just arrived. Does nothing
+    when a key is missing (the button names it) or the job already ran."""
+    key = missing_key()
+    if key:
+        log.info("recording saved, transcript not started: %s is not set", key)
+        return
+    async with tenant_tx(tenant_id) as conn:
+        url = await conn.fetchval("SELECT recording_url FROM contacts WHERE id = $1", contact_id)
+        claimed = await claim_job(conn, tenant_id, contact_id)
+    if claimed is not None:
+        background.add_task(run_transcription, tenant_id, contact_id, url)
 
 
 async def run_transcription(tenant_id: UUID, contact_id: UUID, recording_url: str) -> None:

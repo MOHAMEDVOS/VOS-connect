@@ -97,12 +97,19 @@ recording playback.
 
 ## Transcripts
 
-Each recorded call has a **Transcribe** button (admins only, because it is billed).
-It downloads the recording with the Twilio credentials, has AssemblyAI transcribe it,
-has Groq write a 2-3 sentence summary and the homeowner's intent, and saves the result
-once, so a call is never paid for twice. Set `ASSEMBLYAI_API_KEY` and `GROQ_API_KEY`;
-until then the button says which one is missing. Transcript text is tenant-scoped,
-never logged, never put in a URL, and left out of list responses.
+Transcripts start automatically when a call's recording arrives. Each call is
+transcribed once: AssemblyAI turns the recording into text, then Groq writes a 2-3
+sentence summary and the homeowner's intent. The result is saved once, so a call is
+never paid for twice, even if Twilio sends the recording callback again.
+
+The AI also sets the lead's status from that verdict: interested, not interested,
+needs follow-up, or needs manual review. It never overwrites a status a person chose.
+
+The **Transcribe** button is still there (admins only, because it is billed). Use it
+to retry a failed transcript. Set `ASSEMBLYAI_API_KEY` and `GROQ_API_KEY`; until both
+are set, recordings still save but no transcript starts, and the button says which
+key is missing. Transcript text is tenant-scoped, never logged, never put in a URL,
+and left out of list responses.
 
 ## Signing in
 
