@@ -14,6 +14,7 @@ import json
 import logging
 from uuid import UUID
 
+import asyncpg
 import httpx
 
 from app.config import get_settings
@@ -121,6 +122,24 @@ async def summarize(text: str) -> tuple[str, str]:
     summary = str(raw.get("summary", "")).strip()[:1000] or "No summary available."
     intent = raw.get("intent") if raw.get("intent") in INTENTS else "unclear"
     return summary, intent
+
+
+# A new row, or a retry of a failed one. A job still "processing" after 15 minutes
+# died with the server, so it can be taken over. RETURNING nothing = already
+# running or done: no second job, no second bill.
+_START = """
+    INSERT INTO call_transcripts (tenant_id, contact_id, status) VALUES ($1, $2, 'processing')
+    ON CONFLICT (contact_id) DO UPDATE SET status = 'processing', error = NULL, updated_at = now()
+    WHERE call_transcripts.status = 'failed'
+       OR (call_transcripts.status = 'processing'
+           AND call_transcripts.updated_at < now() - interval '15 minutes')
+    RETURNING status, summary, intent, error
+"""
+
+
+async def claim_job(conn: asyncpg.Connection, tenant_id: UUID, contact_id: UUID) -> asyncpg.Record | None:
+    """Start a transcript job. None means one is already running or done."""
+    return await conn.fetchrow(_START, tenant_id, contact_id)
 
 
 async def _save(tenant_id: UUID, contact_id: UUID, **fields) -> None:

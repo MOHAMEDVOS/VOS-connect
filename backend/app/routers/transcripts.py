@@ -14,17 +14,6 @@ from app.services.responses import ok
 
 router = APIRouter(prefix="/api/recordings", tags=["transcripts"])
 
-# A new row, or a retry of a failed one. A job still "processing" after 15 minutes
-# died with the server, so it can be taken over. RETURNING nothing = already
-# running or done: no second job, no second bill.
-_START = """
-    INSERT INTO call_transcripts (tenant_id, contact_id, status) VALUES ($1, $2, 'processing')
-    ON CONFLICT (contact_id) DO UPDATE SET status = 'processing', error = NULL, updated_at = now()
-    WHERE call_transcripts.status = 'failed'
-       OR (call_transcripts.status = 'processing'
-           AND call_transcripts.updated_at < now() - interval '15 minutes')
-    RETURNING status, summary, intent, error
-"""
 _STATUS = "SELECT status, summary, intent, error FROM call_transcripts WHERE contact_id = $1"
 
 
@@ -40,7 +29,7 @@ async def transcribe(
         )
         if not url:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
-        started = await conn.fetchrow(_START, user.tenant_id, contact_id)
+        started = await transcription.claim_job(conn, user.tenant_id, contact_id)
         row = started or await conn.fetchrow(_STATUS, contact_id)
     if started:
         background.add_task(transcription.run_transcription, user.tenant_id, contact_id, url)
