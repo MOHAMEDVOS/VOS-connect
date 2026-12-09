@@ -79,6 +79,11 @@ export const api = {
     request<CampaignStat[]>(`/stats/campaigns${toQuery(range)}`),
   oneCampaignStat: (id: string, range: RangeParams = {}) =>
     request<CampaignStat>(`/stats/campaigns/${id}${toQuery(range)}`),
+  busiest: (params: RangeParams & { campaign_id?: string } = {}) =>
+    request<Busiest>(`/stats/busiest${toQuery(params)}`),
+  settings: () => request<{ timezone: string }>("/settings"),
+  updateTimezone: (timezone: string) =>
+    request<{ timezone: string }>("/settings", { method: "PUT", body: JSON.stringify({ timezone }) }),
   dailyStats: (params: RangeParams & { campaign_id?: string } = {}) =>
     request<DailyPoint[]>(`/stats/daily${toQuery(params)}`),
   campaign: (id: string) => request<Campaign>(`/campaigns/${id}`),
@@ -195,6 +200,13 @@ export interface DailyPoint {
   day: string;
   calls: number;
   texts: number;
+}
+
+/** Contacts (calls + texts) per hour 0-23 and per weekday 1=Mon..7=Sun, in `timezone`. */
+export interface Busiest {
+  timezone: string;
+  hours: { hour: number; contacts: number }[];
+  weekdays: { dow: number; contacts: number }[];
 }
 
 export interface Summary {

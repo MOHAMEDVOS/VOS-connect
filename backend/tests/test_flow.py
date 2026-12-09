@@ -606,6 +606,53 @@ check("Client B's summary has none of A's calls", (sm_b["calls"], sm_b["answer_r
 r = client.get(f"/api/stats/campaigns/{CAMP_E}", headers=hdrb)
 check("Client B cannot read A's answer stats by campaign id", r.status_code == 404, r.status_code)
 
+print("\nP3. Tenant time zone and busiest times")
+r = client.get("/api/settings", headers=hdr)
+check("a new tenant defaults to Eastern time", r.json()["data"]["timezone"] == "America/New_York", r.json())
+r = client.put("/api/settings", headers=hdr, json={"timezone": "Mars/Olympus_Mons"})
+check("an unknown time zone is rejected", r.status_code == 400 and r.json()["success"] is False, r.json())
+r = client.put("/api/settings", headers=hdr_member, json={"timezone": "America/Phoenix"})
+check("a member-role user cannot change the time zone", r.status_code == 403, r.status_code)
+check("no token, no settings", client.get("/api/settings").status_code == 401)
+r = client.put("/api/settings", headers=hdr, json={"timezone": "America/Phoenix"})
+check("an admin can set the time zone", r.status_code == 200 and r.json()["data"]["timezone"] == "America/Phoenix", r.json())
+check("Client B's time zone was not touched by A's change",
+      client.get("/api/settings", headers=hdrb).json()["data"]["timezone"] == "America/New_York")
+check("and nothing but A's own tenant row changed",
+      psql_value(f"SELECT count(*) FROM tenants WHERE timezone = 'America/Phoenix'") == "1")
+
+# Mon 2026-06-01 03:30 UTC is Sunday 20:30 in Phoenix (UTC-7, no DST); Tue 15:00/15:45 UTC is 08:00 there.
+CAMP_F, LEAD_F = "ffffffff-0000-0000-0000-00000000000f", "f1111111-0000-0000-0000-000000000001"
+psql(f"""
+INSERT INTO campaigns (id,tenant_id,name,mailed_count) VALUES ('{CAMP_F}','{TENANT_A}','Busiest Test',10);
+INSERT INTO leads (id,tenant_id,campaign_id,phone_e164,first_contact_at,last_contact_at)
+ VALUES ('{LEAD_F}','{TENANT_A}','{CAMP_F}','+15550003001','2026-06-01 03:30+00','2026-06-02 15:45+00');
+INSERT INTO contacts (tenant_id,lead_id,campaign_id,kind,direction,occurred_at,provider,provider_event_id) VALUES
+ ('{TENANT_A}','{LEAD_F}','{CAMP_F}','call','inbound','2026-06-01 03:30+00','test','p3-1'),
+ ('{TENANT_A}','{LEAD_F}','{CAMP_F}','call','inbound','2026-06-02 15:00+00','test','p3-2'),
+ ('{TENANT_A}','{LEAD_F}','{CAMP_F}','sms' ,'inbound','2026-06-02 15:45+00','test','p3-3');
+""")
+q = f"campaign_id={CAMP_F}&date_from=2026-05-01&date_to=2026-06-30"
+b = client.get(f"/api/stats/busiest?{q}", headers=hdr).json()["data"]
+check("busiest names the zone it used", b["timezone"] == "America/Phoenix", b)
+check("24 hours and 7 weekdays, zeros included", (len(b["hours"]), len(b["weekdays"])) == (24, 7), b)
+check("2 contacts at 08:00 local (calls and texts both count)", b["hours"][8]["contacts"] == 2, b["hours"])
+check("1 contact at 20:00 local, not 03:00 UTC", (b["hours"][20]["contacts"], b["hours"][3]["contacts"]) == (1, 0), b["hours"])
+check("Tuesday has 2, Sunday has 1 (local day, not UTC Monday)",
+      (b["weekdays"][1]["contacts"], b["weekdays"][6]["contacts"], b["weekdays"][0]["contacts"]) == (2, 1, 0), b["weekdays"])
+d = {x["day"]: x for x in client.get(f"/api/stats/daily?campaign_id={CAMP_F}&date_from=2026-05-31&date_to=2026-06-02", headers=hdr).json()["data"]}
+check("daily chart also uses local days: the 03:30 UTC call lands on May 31", d["2026-05-31"]["calls"] == 1 and d["2026-06-01"]["calls"] == 0, d)
+r = client.get(f"/api/stats/campaigns/{CAMP_F}?date_from=2026-05-31&date_to=2026-05-31", headers=hdr).json()["data"]
+check("date ranges use local days too", r["calls"] == 1, r)
+
+client.put("/api/settings", headers=hdr, json={"timezone": "America/New_York"})
+b = client.get(f"/api/stats/busiest?{q}", headers=hdr).json()["data"]
+check("switching to Eastern moves the Sunday call to 23:00 (DST, UTC-4)", b["hours"][23]["contacts"] == 1, b["hours"])
+
+b = client.get(f"/api/stats/busiest?{q}", headers=hdrb).json()["data"]
+check("Client B sees no contacts in A's busiest times",
+      sum(h["contacts"] for h in b["hours"]) == 0 and sum(w["contacts"] for w in b["weekdays"]) == 0, b)
+
 print("\n24. Google Sheets export for leads and call history")
 import re
 

@@ -70,6 +70,11 @@ async def tenant_tx(tenant_id: UUID) -> AsyncIterator[asyncpg.Connection]:
             yield conn
 
 
+async def tenant_timezone(conn: asyncpg.Connection, tenant_id: UUID) -> str:
+    """IANA zone the tenant's charts and date ranges are drawn in (tenants.timezone)."""
+    return await conn.fetchval("SELECT timezone FROM tenants WHERE id = $1", tenant_id)
+
+
 @contextlib.asynccontextmanager
 async def unscoped_tx() -> AsyncIterator[asyncpg.Connection]:
     """Transaction with no tenant scope, for login and webhook resolution.

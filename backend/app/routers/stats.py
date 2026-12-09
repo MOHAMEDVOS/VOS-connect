@@ -6,7 +6,7 @@ Every endpoint takes an optional date_from / date_to (inclusive). With a range:
   * leads count when their FIRST contact was in the range;
   * mailed_count never changes, so response rate = "homeowners who first got in
     touch in the range" / "everyone mailed" and reads lower than the all-time rate.
-Day boundaries are UTC until the tenant timezone lands (see _day_start).
+Days, weeks and hours are the tenant's own (tenants.timezone), never UTC.
 
 Answer rate = answered / (answered + missed) calls. A call whose was_answered is
 NULL is unknown and counts in neither. Average call length covers answered calls
@@ -18,16 +18,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.db import tenant_tx
+from app.db import tenant_timezone, tenant_tx
 from app.services.auth_dep import CurrentUser, current_user
 from app.services.responses import ok
 
 router = APIRouter(prefix="/api/stats", tags=["stats"])
 
-# $1 = date_from, $2 = date_to, $3 = campaign id. Every query below binds the
-# same three parameters (NULL = no limit), so the SQL never changes shape.
-_DAY_START = "$1::date::timestamp AT TIME ZONE 'UTC'"
-_DAY_AFTER_END = "($2::date + 1)::timestamp AT TIME ZONE 'UTC'"
+# $1 = date_from, $2 = date_to, $3 = tenant timezone, $4 = campaign id. Every
+# query below binds the same parameters (NULL = no limit); the summary has no $4.
+_DAY_START = "$1::date::timestamp AT TIME ZONE $3::text"
+_DAY_AFTER_END = "($2::date + 1)::timestamp AT TIME ZONE $3::text"
 
 
 def _in_range(column: str) -> str:
@@ -75,7 +75,7 @@ _CAMPAIGN_STATS = f"""
         WHERE {_in_range("occurred_at")}
         GROUP BY campaign_id
     ) ct ON ct.campaign_id = c.id
-    WHERE ($3::uuid IS NULL OR c.id = $3)
+    WHERE ($4::uuid IS NULL OR c.id = $4)
     ORDER BY c.mailed_at DESC NULLS LAST, c.created_at DESC
 """
 
@@ -85,12 +85,12 @@ _MAX_DAILY_DAYS = 730
 
 _DAILY = f"""
     WITH bounds AS (
-        SELECT coalesce($2::date, (now() AT TIME ZONE 'UTC')::date) AS last_day,
+        SELECT coalesce($2::date, (now() AT TIME ZONE $3::text)::date) AS last_day,
                $1::date AS first_day
     ), span AS (
         SELECT greatest(
-                   coalesce(first_day, (SELECT min(occurred_at AT TIME ZONE 'UTC')::date
-                                        FROM contacts WHERE $3::uuid IS NULL OR campaign_id = $3)),
+                   coalesce(first_day, (SELECT min(occurred_at AT TIME ZONE $3::text)::date
+                                        FROM contacts WHERE $4::uuid IS NULL OR campaign_id = $4)),
                    CASE WHEN first_day IS NULL THEN last_day - {_MAX_DAILY_DAYS} END
                ) AS first_day, last_day
         FROM bounds
@@ -101,8 +101,8 @@ _DAILY = f"""
     FROM span, generate_series(span.first_day::timestamp, span.last_day::timestamp,
                                interval '1 day') d
     LEFT JOIN contacts ct
-           ON (ct.occurred_at AT TIME ZONE 'UTC')::date = d::date
-          AND ($3::uuid IS NULL OR ct.campaign_id = $3)
+           ON (ct.occurred_at AT TIME ZONE $3::text)::date = d::date
+          AND ($4::uuid IS NULL OR ct.campaign_id = $4)
     GROUP BY d ORDER BY d
 """
 
@@ -139,7 +139,9 @@ async def campaign_stats(
     user: CurrentUser = Depends(current_user), rng: tuple = Depends(_date_range)
 ):
     async with tenant_tx(user.tenant_id) as conn:
-        rows = await conn.fetch(_CAMPAIGN_STATS, *rng, None)
+        rows = await conn.fetch(
+            _CAMPAIGN_STATS, *rng, await tenant_timezone(conn, user.tenant_id), None
+        )
     return ok([_with_rates(r) for r in rows])
 
 
@@ -150,7 +152,9 @@ async def one_campaign_stats(
     rng: tuple = Depends(_date_range),
 ):
     async with tenant_tx(user.tenant_id) as conn:
-        row = await conn.fetchrow(_CAMPAIGN_STATS, *rng, campaign_id)
+        row = await conn.fetchrow(
+            _CAMPAIGN_STATS, *rng, await tenant_timezone(conn, user.tenant_id), campaign_id
+        )
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Campaign not found")
     return ok(_with_rates(row))
@@ -171,7 +175,7 @@ async def summary(user: CurrentUser = Depends(current_user), rng: tuple = Depend
                  (SELECT {_CONTACT_AGGREGATES}
                   FROM contacts WHERE {_in_range("occurred_at")}) ct
             """,
-            *rng,
+            *rng, await tenant_timezone(conn, user.tenant_id),
         )
     d = dict(row)
     return ok(
@@ -189,5 +193,36 @@ async def daily(
 ):
     """Calls and texts per day, one row for every day in the range (zeros included)."""
     async with tenant_tx(user.tenant_id) as conn:
-        rows = await conn.fetch(_DAILY, *rng, campaign_id)
+        rows = await conn.fetch(
+            _DAILY, *rng, await tenant_timezone(conn, user.tenant_id), campaign_id
+        )
     return ok([dict(r) for r in rows])
+
+
+_BUSIEST = f"""
+    SELECT extract(hour   FROM occurred_at AT TIME ZONE $3::text)::int AS hour,
+           extract(isodow FROM occurred_at AT TIME ZONE $3::text)::int AS dow,
+           count(*) AS contacts
+    FROM contacts
+    WHERE ($4::uuid IS NULL OR campaign_id = $4) AND {_in_range("occurred_at")}
+    GROUP BY 1, 2
+"""
+
+
+@router.get("/busiest")
+async def busiest(
+    user: CurrentUser = Depends(current_user),
+    rng: tuple = Depends(_date_range),
+    campaign_id: UUID | None = None,
+):
+    """Contacts (calls + texts) by hour of day (0-23) and weekday (1 = Monday .. 7 = Sunday),
+    in the tenant's time zone. Every hour and weekday is present, zeros included."""
+    async with tenant_tx(user.tenant_id) as conn:
+        tz = await tenant_timezone(conn, user.tenant_id)
+        rows = await conn.fetch(_BUSIEST, *rng, tz, campaign_id)
+    hours = [{"hour": h, "contacts": 0} for h in range(24)]
+    weekdays = [{"dow": d, "contacts": 0} for d in range(1, 8)]
+    for r in rows:
+        hours[r["hour"]]["contacts"] += r["contacts"]
+        weekdays[r["dow"] - 1]["contacts"] += r["contacts"]
+    return ok({"timezone": tz, "hours": hours, "weekdays": weekdays})

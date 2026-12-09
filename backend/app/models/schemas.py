@@ -101,3 +101,8 @@ BUILTIN_STATUSES = ("new", "qualified", "lost")
 class LeadStatusCreate(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     color: str = Field(pattern="^(" + "|".join(re.escape(c) for c in STATUS_COLORS) + ")$")
+
+
+# ------------------------------------------------------------- settings
+class TimezoneUpdate(BaseModel):
+    timezone: str = Field(min_length=1, max_length=64)

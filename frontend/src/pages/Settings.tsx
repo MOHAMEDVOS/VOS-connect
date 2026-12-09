@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Phone, Megaphone, Tag, Users, Plug } from "lucide-react";
+import { Phone, Megaphone, Tag, Users, Plug, Clock } from "lucide-react";
 import { api, STATUS_COLORS, type CampaignStat, type TrackingNumber, type User } from "../api";
 import { useAuth } from "../auth";
 import AddNumberWizard from "../components/AddNumberWizard";
@@ -14,12 +14,13 @@ import {
   Card, Empty, ErrorNote, Spinner, Td, Th, fmtPhone,
 } from "../components/ui";
 
-type Tab = "numbers" | "campaigns" | "statuses" | "team" | "integrations";
+type Tab = "numbers" | "campaigns" | "statuses" | "general" | "team" | "integrations";
 
 const TABS: { key: Tab; label: string; icon: ReactNode; ownerOnly?: boolean }[] = [
   { key: "numbers", label: "Tracking numbers", icon: <Phone size={15} /> },
   { key: "campaigns", label: "Campaigns", icon: <Megaphone size={15} /> },
   { key: "statuses", label: "Statuses", icon: <Tag size={15} /> },
+  { key: "general", label: "General", icon: <Clock size={15} /> },
   // Team and Integrations are not just hidden -- the server 404s both routes
   // for anyone but the owner account, so there is nothing to fetch even if
   // someone forces a tab open by hand.
@@ -63,6 +64,7 @@ export default function Settings() {
         {tab === "numbers" && <NumbersTab />}
         {tab === "campaigns" && <CampaignsTab />}
         {tab === "statuses" && <StatusesTab />}
+        {tab === "general" && <GeneralTab canEdit={user?.role !== "member"} />}
         {tab === "team" && isOwner && <TeamTab />}
         {tab === "integrations" && isOwner && <IntegrationsTab />}
       </div>
@@ -560,6 +562,49 @@ function CampaignsTab() {
 }
 
 /* ---------------------------------------------------------------- team */
+
+/* ------------------------------------------------------------- general */
+
+function GeneralTab({ canEdit }: { canEdit: boolean }) {
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const { data, error: loadError, setData } = useLoad(() => api.settings(), []);
+  // supportedValuesOf is in every current browser; the server re-checks the name anyway.
+  const zones: string[] = (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf("timeZone");
+
+  async function change(timezone: string) {
+    setError(null);
+    setSaved(false);
+    try {
+      setData(await api.updateTimezone(timezone));
+      setSaved(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save the time zone");
+    }
+  }
+
+  return (
+    <>
+      {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
+      <Card className="max-w-xl p-5">
+        <h2 className="text-[15px] font-semibold text-t-primary">Time zone</h2>
+        <p className="mt-1 text-[13px] text-t-secondary">
+          Charts and date ranges use this clock, so a call at 8pm counts as evening, not as tomorrow.
+        </p>
+        {data && (
+          <select value={data.timezone} disabled={!canEdit} onChange={(e) => change(e.target.value)}
+            className={`${INPUT} mt-3 w-full bg-surface-card disabled:opacity-60`}>
+            {(zones.includes(data.timezone) ? zones : [data.timezone, ...zones]).map((z) => (
+              <option key={z} value={z}>{z.replace(/_/g, " ")}</option>
+            ))}
+          </select>
+        )}
+        {!canEdit && <p className="mt-2 text-[12px] text-t-muted">Only admins can change this.</p>}
+        {saved && <p className="mt-2 text-[12px] text-t-muted">Saved.</p>}
+      </Card>
+    </>
+  );
+}
 
 /* ------------------------------------------------------------ statuses */
 
