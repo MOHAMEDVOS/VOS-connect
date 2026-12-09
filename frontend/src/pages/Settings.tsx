@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Phone, Megaphone, Tag, Users, Plug } from "lucide-react";
 import { api, STATUS_COLORS, type CampaignStat, type TrackingNumber, type User } from "../api";
 import { useAuth } from "../auth";
 import AddNumberWizard from "../components/AddNumberWizard";
@@ -6,7 +7,6 @@ import { useBulkDelete } from "../hooks/useBulkDelete";
 import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
-import { Checkbox } from "../components/ui/Checkbox";
 import { Toggle } from "../components/ui/Toggle";
 import {
   Card, Empty, ErrorNote, Spinner, Td, Th, fmtPhone,
@@ -14,50 +14,50 @@ import {
 
 type Tab = "numbers" | "campaigns" | "statuses" | "team" | "integrations";
 
+const TABS: { key: Tab; label: string; icon: ReactNode; ownerOnly?: boolean }[] = [
+  { key: "numbers", label: "Tracking numbers", icon: <Phone size={15} /> },
+  { key: "campaigns", label: "Campaigns", icon: <Megaphone size={15} /> },
+  { key: "statuses", label: "Statuses", icon: <Tag size={15} /> },
+  // Team and Integrations are not just hidden -- the server 404s both routes
+  // for anyone but the owner account, so there is nothing to fetch even if
+  // someone forces a tab open by hand.
+  { key: "team", label: "Team", icon: <Users size={15} />, ownerOnly: true },
+  { key: "integrations", label: "Integrations", icon: <Plug size={15} />, ownerOnly: true },
+];
+
 export default function Settings() {
   const { user } = useAuth();
   const isOwner = !!user?.is_owner;
   const [tab, setTab] = useState<Tab>("numbers");
 
   return (
-    <div className="flex flex-col gap-8">
-      <h1 className="text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">Settings</h1>
-      <p className="text-[14px] text-t-muted font-medium tracking-tight">
-        Tracking numbers, campaigns, and who can see them.
-      </p>
+    <div className="flex flex-col">
+      <div className="flex flex-col gap-1.5">
+        <h1 className="text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">Settings</h1>
+        <p className="text-[14px] text-t-secondary">
+          Tracking numbers, campaigns, and who can see them.
+        </p>
+      </div>
 
-      <div className="mt-5 flex flex-wrap gap-2">
-        {(
-          [
-            ["numbers", "Tracking numbers"],
-            ["campaigns", "Campaigns"],
-            ["statuses", "Statuses"],
-            // Team and Integrations are not just hidden -- the server 404s
-            // both routes for anyone but the owner account, so there is
-            // nothing to fetch even if someone forces a tab open by hand.
-            ...(isOwner
-              ? ([
-                  ["team", "Team"],
-                  ["integrations", "Integrations"],
-                ] as [Tab, string][])
-              : []),
-          ] as [Tab, string][]
-        ).map(([key, label]) => (
+      <div className="mt-7 flex flex-wrap gap-5 border-b border-b-subtle">
+        {TABS.filter((t) => !t.ownerOnly || isOwner).map((t) => (
           <button
-            key={key}
-            onClick={() => setTab(key)}
-            className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
-              tab === key
-                ? "bg-accent text-[var(--t-on-primary)]"
-                : "border border-b-subtle bg-surface-card text-t-secondary transition-colors hover:bg-[var(--hover-overlay)]"
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            className={`relative flex items-center gap-2 pb-3 text-[13px] font-medium transition-colors ${
+              tab === t.key ? "text-t-primary" : "text-t-muted hover:text-t-secondary"
             }`}
           >
-            {label}
+            <span>{t.icon}</span>
+            {t.label}
+            {tab === t.key && (
+              <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-accent" />
+            )}
           </button>
         ))}
       </div>
 
-      <div className="mt-4">
+      <div className="mt-6">
         {tab === "numbers" && <NumbersTab />}
         {tab === "campaigns" && <CampaignsTab />}
         {tab === "statuses" && <StatusesTab />}
@@ -71,7 +71,7 @@ export default function Settings() {
 const INPUT =
   "rounded-lg border border-b-subtle px-3 py-2 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]";
 const BTN =
-  "bg-accent text-[var(--t-on-primary)] shadow-[var(--shadow-accent)] hover:bg-[var(--accent-hover)] rounded-md px-4 py-2 text-[10px] font-medium disabled:opacity-50";
+  "bg-accent text-[var(--t-on-primary)] shadow-[var(--shadow-accent)] hover:bg-[var(--accent-hover)] rounded-md px-4 py-2 text-[13px] font-medium disabled:opacity-50";
 
 /* ------------------------------------------------------------- numbers */
 
@@ -280,7 +280,7 @@ function CampaignsTab() {
   const { data: rows, error: loadError, reload: load } = useLoad(() => api.campaignStats(), []);
 
   const ids = useMemo(() => (rows ?? []).map((c) => c.id), [rows]);
-  const { selected, toggle, toggleAll, clear, allSelected, someSelected } = useSelection(ids);
+  const { selected, toggle, toggleAll, clear, allSelected } = useSelection(ids);
 
   const { deleting, execute: deleteSelected } = useBulkDelete(
     api.bulkDeleteCampaigns,
@@ -297,6 +297,7 @@ function CampaignsTab() {
         );
       }
       clear();
+      setEditingId(null);
       load();
     }
   );
@@ -357,7 +358,7 @@ function CampaignsTab() {
       {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
 
       <Card className="p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+        <h2 className="text-[15px] font-semibold text-t-primary">
           New campaign
         </h2>
         <form onSubmit={create} className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -411,7 +412,15 @@ function CampaignsTab() {
         </form>
       </Card>
 
-      <div className="mt-4 flex justify-end">
+      <div className="mt-4 flex items-center justify-end gap-3">
+        {rows && rows.length > 0 && (
+          <button
+            onClick={toggleAll}
+            className="text-[13px] font-medium text-t-secondary hover:text-t-primary transition-colors"
+          >
+            {allSelected ? "Clear all" : "Select all"}
+          </button>
+        )}
         <BulkActionBar
           count={selected.size}
           onClear={clear}
@@ -430,14 +439,6 @@ function CampaignsTab() {
           <table className="w-full border-collapse">
             <thead>
               <tr>
-                <Th className="w-10">
-                  <Checkbox
-                    checked={allSelected}
-                    indeterminate={someSelected}
-                    onChange={toggleAll}
-                    aria-label="Select all campaigns"
-                  />
-                </Th>
                 <Th>Campaign</Th>
                 <Th>List</Th>
                 <Th>Mailed</Th>
@@ -450,7 +451,6 @@ function CampaignsTab() {
               {rows.map((c) =>
                 editingId === c.id ? (
                   <tr key={c.id} className="bg-[var(--accent-muted)]">
-                    <Td></Td>
                     <Td colSpan={5}>
                       <form
                         onSubmit={saveEdit}
@@ -494,7 +494,7 @@ function CampaignsTab() {
                             className={`${INPUT} w-24`}
                           />
                         </label>
-                        <div className="flex gap-1.5 pb-0.5">
+                        <div className="flex items-center gap-2.5 pb-0.5">
                           <button type="submit" disabled={saving} className={BTN}>
                             {saving ? "Saving…" : "Save"}
                           </button>
@@ -504,6 +504,14 @@ function CampaignsTab() {
                             className="rounded-md border border-b-subtle px-3 py-1.5 text-[13px] font-medium text-t-secondary hover:bg-[var(--hover-overlay)]"
                           >
                             Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deleting}
+                            onClick={() => deleteSelected([c.id])}
+                            className="ml-1 text-[13px] font-medium text-[var(--semantic-error)] hover:underline disabled:opacity-50"
+                          >
+                            {deleting ? "Deleting…" : "Delete"}
                           </button>
                         </div>
                       </form>
@@ -517,13 +525,6 @@ function CampaignsTab() {
                       selected.has(c.id) ? "bg-[var(--accent-muted)]" : ""
                     }`}
                   >
-                    <Td>
-                      <Checkbox
-                        checked={selected.has(c.id)}
-                        onChange={() => toggle(c.id)}
-                        aria-label={`Select ${c.name}`}
-                      />
-                    </Td>
                     <Td className="font-medium">{c.name}</Td>
                     <Td className="text-t-muted">{c.list_name ?? "—"}</Td>
                     <Td className="text-t-muted">{c.mailed_at ?? "—"}</Td>
@@ -593,10 +594,10 @@ function StatusesTab() {
       {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
 
       <Card className="p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+        <h2 className="text-[15px] font-semibold text-t-primary">
           Add a status
         </h2>
-        <p className="mt-1 text-xs text-t-muted">
+        <p className="mt-1 text-[13px] text-t-secondary">
           New / Qualified / Lost always exist and drive your qualified rate.
           Anything you add here is just an extra outcome to choose from, like
           "Not interested" or "Maybe later" -- it never affects that rate.
@@ -720,10 +721,10 @@ function TeamTab() {
       {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
 
       <Card className="p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+        <h2 className="text-[15px] font-semibold text-t-primary">
           Add someone
         </h2>
-        <p className="mt-1 text-xs text-t-muted">
+        <p className="mt-1 text-[13px] text-t-secondary">
           They sign in with Google using this exact email address — there is no
           password. They join your account only and can never see another
           client's leads, and only you see this tab.
@@ -834,10 +835,10 @@ function IntegrationsTab() {
   return (
     <>
       <Card className="p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+        <h2 className="text-[15px] font-semibold text-t-primary">
           Carrier connection
         </h2>
-        <p className="mt-1 text-xs text-t-muted">
+        <p className="mt-1 text-[13px] text-t-secondary">
           Credentials are set in the server environment, not here — they are your
           carrier account, shared across every client.
         </p>
@@ -865,10 +866,10 @@ function IntegrationsTab() {
       </Card>
 
       <Card className="mt-4 p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+        <h2 className="text-[15px] font-semibold text-t-primary">
           Webhook URLs
         </h2>
-        <p className="mt-1 text-xs text-t-muted">
+        <p className="mt-1 text-[13px] text-t-secondary">
           Numbers bought through this app are configured automatically. These are
           for numbers you set up by hand.
         </p>
@@ -899,7 +900,7 @@ function IntegrationsTab() {
       </Card>
 
       <Card className="mt-4 p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+        <h2 className="text-[15px] font-semibold text-t-primary">
           Recording announcement
         </h2>
         <p className="mt-2 text-sm">

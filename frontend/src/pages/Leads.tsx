@@ -5,7 +5,6 @@ import { useBulkDelete } from "../hooks/useBulkDelete";
 import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
-import { Checkbox } from "../components/ui/Checkbox";
 import StatusPicker, { statusOptions } from "../components/ui/StatusPicker";
 import {
   Card, Empty, ErrorNote, Spinner, Td, Th, fmtPhone, fmtWhen,
@@ -32,7 +31,7 @@ export default function Leads() {
   const filters = [{ key: "", label: "All" }, ...options.map((s) => ({ key: s, label: s[0].toUpperCase() + s.slice(1) }))];
 
   const ids = useMemo(() => (rows ?? []).map((l) => l.id), [rows]);
-  const { selected, toggle, toggleAll, clear, allSelected, someSelected } = useSelection(ids);
+  const { selected, toggle, toggleAll, clear, allSelected } = useSelection(ids);
 
   const { deleting, execute: deleteSelected } = useBulkDelete(
     api.bulkDeleteLeads,
@@ -123,6 +122,14 @@ export default function Leads() {
           >
             {exporting ? "Exporting…" : "Export to Google Sheets"}
           </button>
+          {rows && rows.length > 0 && (
+            <button
+              onClick={toggleAll}
+              className="text-[13px] font-medium text-t-secondary hover:text-t-primary transition-colors"
+            >
+              {allSelected ? "Clear all" : "Select all"}
+            </button>
+          )}
           <BulkActionBar
             count={selected.size}
             onClear={clear}
@@ -148,14 +155,6 @@ export default function Leads() {
             <table className="w-full border-collapse">
               <thead>
                 <tr>
-                  <Th className="w-10">
-                    <Checkbox
-                      checked={allSelected}
-                      indeterminate={someSelected}
-                      onChange={toggleAll}
-                      aria-label="Select all leads"
-                    />
-                  </Th>
                   <Th>Homeowner</Th>
                   <Th>Campaign</Th>
                   <Th>Contacts</Th>
@@ -173,13 +172,6 @@ export default function Leads() {
                       selected.has(l.id) ? "bg-[var(--accent-muted)]" : ""
                     }`}
                   >
-                    <Td>
-                      <Checkbox
-                        checked={selected.has(l.id)}
-                        onChange={() => toggle(l.id)}
-                        aria-label={`Select ${fmtPhone(l.phone_e164)}`}
-                      />
-                    </Td>
                     <Td>
                       <Link
                         to={`/leads/${l.id}`}

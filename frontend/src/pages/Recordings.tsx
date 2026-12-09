@@ -6,7 +6,6 @@ import { useBulkDelete } from "../hooks/useBulkDelete";
 import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
-import { Checkbox } from "../components/ui/Checkbox";
 import StatusPicker, { statusOptions } from "../components/ui/StatusPicker";
 import {
   Card, Empty, ErrorNote, Spinner, Td, Th, fmtDuration, fmtPhone, fmtWhen,
@@ -42,7 +41,7 @@ export default function Recordings() {
   const options = statusOptions(customStatuses ?? []);
 
   const ids = useMemo(() => (rows ?? []).map((r) => r.id), [rows]);
-  const { selected, toggle, toggleAll, clear, allSelected, someSelected } = useSelection(ids);
+  const { selected, toggle, toggleAll, clear, allSelected } = useSelection(ids);
 
   const { deleting, execute: deleteSelected } = useBulkDelete(
     api.bulkDeleteRecordings,
@@ -137,6 +136,14 @@ export default function Recordings() {
           >
             {exporting ? "Exporting…" : "Export to Google Sheets"}
           </button>
+          {rows && rows.length > 0 && (
+            <button
+              onClick={toggleAll}
+              className="text-[13px] font-medium text-t-secondary hover:text-t-primary transition-colors"
+            >
+              {allSelected ? "Clear all" : "Select all"}
+            </button>
+          )}
           <BulkActionBar
             count={selected.size}
             onClear={clear}
@@ -162,14 +169,6 @@ export default function Recordings() {
             <table className="w-full border-collapse">
               <thead>
                 <tr>
-                  <Th className="w-10">
-                    <Checkbox
-                      checked={allSelected}
-                      indeterminate={someSelected}
-                      onChange={toggleAll}
-                      aria-label="Select all"
-                    />
-                  </Th>
                   <Th>When</Th>
                   <Th>Homeowner</Th>
                   <Th>Campaign</Th>
@@ -189,13 +188,6 @@ export default function Recordings() {
                       selected.has(r.id) ? "bg-[var(--accent-muted)]" : ""
                     }`}
                   >
-                    <Td>
-                      <Checkbox
-                        checked={selected.has(r.id)}
-                        onChange={() => toggle(r.id)}
-                        aria-label={`Select contact from ${fmtPhone(r.phone_e164)}`}
-                      />
-                    </Td>
                     <Td className="whitespace-nowrap text-t-muted">{fmtWhen(r.occurred_at)}</Td>
                     <Td>
                       <Link
