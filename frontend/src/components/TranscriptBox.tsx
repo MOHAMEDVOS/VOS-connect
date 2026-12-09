@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { TranscriptWord } from "../api";
 
 interface Props {
@@ -49,8 +49,7 @@ const AUTO_SCROLL_PAUSE_MS = 3000;
 /** The call transcript. With words and a playing audio element, the word being spoken is
  *  highlighted and the box follows it; otherwise it shows the plain text. */
 export default function TranscriptBox({ words, audioEl, fallbackText }: Props) {
-  const karaoke = !!words?.length && !!audioEl;
-  if (!karaoke) {
+  if (!words?.length) {
     return (
       <div className={BOX}>
         <div className={SCROLL}>
@@ -59,8 +58,67 @@ export default function TranscriptBox({ words, audioEl, fallbackText }: Props) {
       </div>
     );
   }
+  if (!audioEl) {
+    return (
+      <Frame hint="Press Play, then click a word to jump there">
+        <div className={SCROLL}>
+          <pre className="whitespace-pre-wrap font-sans">{fallbackText || "No speech was detected."}</pre>
+        </div>
+      </Frame>
+    );
+  }
   return <KaraokeBox words={words} audioEl={audioEl} />;
 }
+
+function Frame({ hint, children }: { hint: string; children: ReactNode }) {
+  return (
+    <div className={BOX}>
+      <div className="flex items-center gap-2 border-b border-b-subtle px-3 py-2">
+        <span className="text-[11px] font-semibold text-t-primary">Transcript</span>
+        <span className="ml-auto text-[11px] text-t-secondary">{hint}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+type WordState = "past" | "active" | "future";
+
+interface WordButtonProps {
+  index: number;
+  word: string;
+  start: number;
+  state: WordState;
+  onPick: (time: number) => void;
+  register: (index: number, el: HTMLButtonElement | null) => void;
+}
+
+const WORD_BASE =
+  "inline-block cursor-pointer rounded px-0.5 transition-colors duration-100 " +
+  "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color:var(--b-focus)]";
+
+const WORD_STATE: Record<WordState, string> = {
+  active: "bg-t-primary font-semibold text-t-on-primary underline underline-offset-2 motion-safe:scale-[1.04]",
+  past: "text-t-muted hover:bg-[var(--surface-soft)]",
+  future: "text-t-primary hover:bg-[var(--surface-soft)]",
+};
+
+// memo + primitive props: a change of the active word re-renders only the two words whose state changed.
+const WordButton = memo(function WordButton({ index, word, start, state, onPick, register }: WordButtonProps) {
+  return (
+    <>
+      <button
+        type="button"
+        ref={(el) => register(index, el)}
+        onClick={() => onPick(start)}
+        aria-current={state === "active" ? "true" : undefined}
+        className={`${WORD_BASE} ${WORD_STATE[state]}`}
+      >
+        {word}
+      </button>{" "}
+    </>
+  );
+});
 
 function KaraokeBox({ words, audioEl }: { words: TranscriptWord[]; audioEl: HTMLAudioElement }) {
   const [active, setActive] = useState(-1);
@@ -69,6 +127,19 @@ function KaraokeBox({ words, audioEl }: { words: TranscriptWord[]; audioEl: HTML
   const pausedUntil = useRef(0); // auto-scroll is paused until this time after the user scrolls
   const autoScrollTop = useRef(-1); // scrollTop we set ourselves, so our own scrolls do not count as the user's
   const segments = useMemo(() => buildSegments(words), [words]);
+
+  const register = useCallback((i: number, el: HTMLButtonElement | null) => {
+    wordEls.current[i] = el;
+  }, []);
+
+  const jumpTo = useCallback(
+    (time: number) => {
+      audioEl.currentTime = time;
+      // play() rejects if the user pauses again before it starts; nothing to undo then.
+      if (audioEl.paused) void audioEl.play().catch(() => {});
+    },
+    [audioEl]
+  );
 
   // Follow the audio: a frame loop only while it plays, plus a sync on seek.
   useEffect(() => {
@@ -117,12 +188,6 @@ function KaraokeBox({ words, audioEl }: { words: TranscriptWord[]; audioEl: HTML
     autoScrollTop.current = box.scrollTop;
   }, [active]);
 
-  const jumpTo = (time: number) => {
-    audioEl.currentTime = time;
-    // play() rejects if the user pauses again before it starts; nothing to undo then.
-    if (audioEl.paused) void audioEl.play().catch(() => {});
-  };
-
   const onScroll = () => {
     const box = boxRef.current;
     if (box && Math.abs(box.scrollTop - autoScrollTop.current) > 1) {
@@ -131,11 +196,7 @@ function KaraokeBox({ words, audioEl }: { words: TranscriptWord[]; audioEl: HTML
   };
 
   return (
-    <div className={BOX}>
-      <div className="flex items-center gap-2 border-b border-b-subtle px-3 py-2">
-        <span className="text-[11px] font-semibold text-t-primary">Transcript</span>
-        <span className="ml-auto text-[11px] text-t-secondary">Click a word to jump there</span>
-      </div>
+    <Frame hint="Click a word to jump there">
       <div ref={boxRef} onScroll={onScroll} className={SCROLL}>
         {segments.map((seg) => (
           <p key={seg.from} className="mb-1.5 last:mb-0">
@@ -144,34 +205,22 @@ function KaraokeBox({ words, audioEl }: { words: TranscriptWord[]; audioEl: HTML
             )}
             {words.slice(seg.from, seg.to).map((w, k) => {
               const i = seg.from + k;
-              const isActive = i === active;
+              const state: WordState = i === active ? "active" : i < active ? "past" : "future";
               return (
-                <span key={i}>
-                  <button
-                    type="button"
-                    ref={(el) => {
-                      wordEls.current[i] = el;
-                    }}
-                    onClick={() => jumpTo(w.start)}
-                    aria-current={isActive ? "true" : undefined}
-                    className={[
-                      "inline-block cursor-pointer rounded px-0.5 text-left transition-colors duration-100",
-                      "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--b-focus)]",
-                      isActive
-                        ? "bg-t-primary font-semibold text-t-on-primary underline underline-offset-2 motion-safe:scale-[1.04]"
-                        : i < active
-                          ? "text-t-muted hover:bg-[var(--surface-soft)]"
-                          : "text-t-primary hover:bg-[var(--surface-soft)]",
-                    ].join(" ")}
-                  >
-                    {w.word}
-                  </button>{" "}
-                </span>
+                <WordButton
+                  key={i}
+                  index={i}
+                  word={w.word}
+                  start={w.start}
+                  state={state}
+                  onPick={jumpTo}
+                  register={register}
+                />
               );
             })}
           </p>
         ))}
       </div>
-    </div>
+    </Frame>
   );
 }

@@ -5,10 +5,16 @@ import { useSyncExternalStore } from "react";
 const elements = new Map<string, HTMLAudioElement>();
 const listeners = new Set<() => void>();
 
-export function registerAudio(key: string, el: HTMLAudioElement | null): void {
-  if (el) elements.set(key, el);
-  else elements.delete(key);
+/** Registers `el` under `key`. Returns a function that removes the entry, but only
+ *  while it still points at `el`, so a later registration under the same key survives. */
+export function registerAudio(key: string, el: HTMLAudioElement): () => void {
+  elements.set(key, el);
   listeners.forEach((notify) => notify());
+  return () => {
+    if (elements.get(key) !== el) return;
+    elements.delete(key);
+    listeners.forEach((notify) => notify());
+  };
 }
 
 function subscribe(listener: () => void): () => void {

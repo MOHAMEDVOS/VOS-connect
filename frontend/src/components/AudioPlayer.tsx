@@ -27,10 +27,12 @@ export default function AudioPlayer({ url }: { url: string }) {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   // Callback ref: keeps audioRef and tells the transcript box which element to follow.
+  const unregisterAudio = useRef<(() => void) | null>(null);
   const setAudio = useCallback(
     (el: HTMLAudioElement | null) => {
       audioRef.current = el;
-      registerAudio(url, el);
+      unregisterAudio.current?.();
+      unregisterAudio.current = el ? registerAudio(url, el) : null;
     },
     [url]
   );
