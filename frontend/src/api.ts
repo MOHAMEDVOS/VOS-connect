@@ -56,17 +56,21 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return payload.data as T;
 }
 
+/** Drops unset/empty values -- URLSearchParams would stringify `undefined`
+ *  itself as the literal "undefined" otherwise. */
+function toQuery(params: Record<string, string | undefined>): string {
+  const q = new URLSearchParams(
+    Object.entries(params).filter(([, v]) => v) as [string, string][]
+  ).toString();
+  return q ? `?${q}` : "";
+}
+
 export const api = {
   publicConfig: () => request<PublicConfig>("/public/config"),
   loginWithGoogle: (credential: string) =>
     request<{ token: string; user: User }>("/auth/google", {
       method: "POST",
       body: JSON.stringify({ credential }),
-    }),
-  login: (email: string, password: string) =>
-    request<{ token: string; user: User }>("/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email, password }),
     }),
   me: () => request<User>("/auth/me"),
   summary: () => request<Summary>("/stats/summary"),
@@ -77,24 +81,13 @@ export const api = {
     request<Campaign>("/campaigns", { method: "POST", body: JSON.stringify(body) }),
   updateCampaign: (id: string, body: Partial<NewCampaign>) =>
     request<Campaign>(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  addNumber: (campaignId: string, body: NewNumber) =>
-    request<TrackingNumber>(`/campaigns/${campaignId}/numbers`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  leads: (params: { campaign_id?: string; status?: string } = {}) => {
-    const q = new URLSearchParams(params as Record<string, string>).toString();
-    return request<Lead[]>(`/leads${q ? `?${q}` : ""}`);
-  },
+  leads: (params: { campaign_id?: string; status?: string } = {}) =>
+    request<Lead[]>(`/leads${toQuery(params)}`),
   lead: (id: string) => request<LeadDetail>(`/leads/${id}`),
 
   numbers: () => request<TrackingNumber[]>("/numbers"),
-  availableNumbers: (params: { area_code?: string; contains?: string }) => {
-    const q = new URLSearchParams(
-      Object.entries(params).filter(([, v]) => v) as [string, string][]
-    ).toString();
-    return request<AvailableNumber[]>(`/numbers/available${q ? `?${q}` : ""}`);
-  },
+  availableNumbers: (params: { area_code?: string; contains?: string }) =>
+    request<AvailableNumber[]>(`/numbers/available${toQuery(params)}`),
   purchaseNumber: (body: PurchaseNumber) =>
     request<TrackingNumber>("/numbers/purchase", {
       method: "POST",
@@ -108,10 +101,10 @@ export const api = {
   releaseNumber: (id: string) =>
     request<{ id: string }>(`/numbers/${id}`, { method: "DELETE" }),
 
-  recordings: (params: { campaign_id?: string } = {}) => {
-    const q = new URLSearchParams(params as Record<string, string>).toString();
-    return request<Recording[]>(`/recordings${q ? `?${q}` : ""}`);
-  },
+  recordings: (params: {
+    campaign_id?: string; status?: string; kind?: string;
+    date_from?: string; date_to?: string;
+  } = {}) => request<Recording[]>(`/recordings${toQuery(params)}`),
 
   integrations: () => request<Integrations>("/integrations"),
 
@@ -140,9 +133,25 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status, note: note || null }),
     }),
+  labels: () => request<Label[]>("/labels"),
+  createLabel: (name: string, color: string) =>
+    request<Label>("/labels", { method: "POST", body: JSON.stringify({ name, color }) }),
+  deleteLabel: (id: string) => request<{ id: string }>(`/labels/${id}`, { method: "DELETE" }),
+  setLeadLabels: (leadId: string, labelIds: string[]) =>
+    request<{ label_ids: string[] }>(`/leads/${leadId}/labels`, {
+      method: "PUT",
+      body: JSON.stringify({ label_ids: labelIds }),
+    }),
 };
 
 export type LeadStatus = "new" | "qualified" | "lost";
+
+export type Label = { id: string; name: string; color: string };
+
+export const LABEL_COLORS = [
+  "#2563eb", "#0f9d58", "#d97706", "#dc2626",
+  "#7c3aed", "#0891b2", "#db2777", "#64748b",
+] as const;
 
 export interface User {
   id: string;
@@ -157,7 +166,6 @@ export interface User {
 
 export interface PublicConfig {
   google_client_id: string;
-  password_login_enabled: boolean;
 }
 
 export interface Summary {
@@ -243,6 +251,7 @@ export interface BulkDeleteCampaignsResult {
 
 export interface Recording {
   id: string;
+  kind: "call" | "sms";
   occurred_at: string;
   duration_seconds: number | null;
   was_answered: boolean | null;
@@ -252,7 +261,8 @@ export interface Recording {
   campaign_id: string;
   campaign_name: string;
   tracking_number: string | null;
-  audio_url: string;
+  audio_url?: string;
+  labels: Label[];
 }
 
 export interface Campaign {
@@ -272,12 +282,6 @@ export interface NewCampaign {
   mailed_count?: number;
 }
 
-export interface NewNumber {
-  phone_e164: string;
-  destination_e164: string;
-  provider?: string;
-}
-
 export interface Lead {
   id: string;
   campaign_id: string;
@@ -290,6 +294,7 @@ export interface Lead {
   contact_count: number;
   call_count: number;
   sms_count: number;
+  labels: Label[];
 }
 
 export interface Contact {
@@ -299,6 +304,7 @@ export interface Contact {
   occurred_at: string;
   duration_seconds: number | null;
   recording_url: string | null;
+  audio_url?: string;
   was_answered: boolean | null;
   body: string | null;
 }

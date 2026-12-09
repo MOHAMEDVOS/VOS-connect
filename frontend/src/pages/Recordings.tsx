@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type CampaignStat, type Recording } from "../api";
+import { api, type CampaignStat } from "../api";
 import AudioPlayer from "../components/AudioPlayer";
+import { useBulkDelete } from "../hooks/useBulkDelete";
+import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
 import { Checkbox } from "../components/ui/Checkbox";
@@ -10,52 +12,34 @@ import {
 } from "../components/ui";
 
 export default function Recordings() {
-  const [rows, setRows] = useState<Recording[] | null>(null);
   const [campaigns, setCampaigns] = useState<CampaignStat[]>([]);
   const [campaignId, setCampaignId] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [mutationError, setMutationError] = useState<string | null>(null);
 
   useEffect(() => {
+    // Non-fatal: the dropdown just stays empty if this fails.
     api.campaignStats().then(setCampaigns).catch(() => {});
   }, []);
 
-  const load = useCallback(() => {
-    setRows(null);
-    api
-      .recordings(campaignId ? { campaign_id: campaignId } : {})
-      .then(setRows)
-      .catch((e) => setError(e.message));
-  }, [campaignId]);
+  const { data: rows, error: loadError, reload: load } = useLoad(
+    () => api.recordings(campaignId ? { campaign_id: campaignId } : {}),
+    [campaignId]
+  );
 
-  useEffect(load, [load]);
-
-  const ids = (rows ?? []).map((r) => r.id);
+  const ids = useMemo(() => (rows ?? []).map((r) => r.id), [rows]);
   const { selected, toggle, toggleAll, clear, allSelected, someSelected } = useSelection(ids);
 
-  async function deleteSelected() {
-    const targets = [...selected];
-    if (
-      !confirm(
-        `Delete ${targets.length} recording${targets.length === 1 ? "" : "s"}? ` +
-          `The lead itself stays -- only these recorded calls are removed. This cannot be undone.`
-      )
-    )
-      return;
-    setDeleting(true);
-    setError(null);
-    try {
-      await api.bulkDeleteRecordings(targets);
+  const { deleting, execute: deleteSelected } = useBulkDelete(
+    api.bulkDeleteRecordings,
+    (n) => `Delete ${n} recording${n === 1 ? "" : "s"}? The lead itself stays -- only these recorded calls are removed. This cannot be undone.`,
+    setMutationError,
+    () => {
       clear();
       load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not delete recordings");
-    } finally {
-      setDeleting(false);
     }
-  }
+  );
 
-  if (error) return <div><ErrorNote message={error} /></div>;
+  if (loadError) return <div><ErrorNote message={loadError} /></div>;
 
   return (
     <div className="flex flex-col gap-8">
@@ -79,11 +63,13 @@ export default function Recordings() {
         <BulkActionBar
           count={selected.size}
           onClear={clear}
-          onDelete={deleteSelected}
+          onDelete={() => deleteSelected([...selected])}
           deleting={deleting}
           noun="recording"
         />
       </div>
+
+      {mutationError && <ErrorNote message={mutationError} />}
 
       <Card className="overflow-hidden">
         {!rows ? (
@@ -147,7 +133,9 @@ export default function Recordings() {
                       {r.was_answered === null ? "—" : r.was_answered ? "Yes" : "No"}
                     </Td>
                     <Td><StatusBadge status={r.lead_status} /></Td>
-                    <Td onClick={(e) => e.stopPropagation()}><AudioPlayer url={r.audio_url} /></Td>
+                    <Td onClick={(e) => e.stopPropagation()}>
+                      {r.audio_url ? <AudioPlayer url={r.audio_url} /> : <span className="text-t-muted">—</span>}
+                    </Td>
                   </tr>
                 ))}
               </tbody>
