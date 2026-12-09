@@ -10,7 +10,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.db import tenant_tx
-from app.models.schemas import LeadStatusCreate
+from app.models.schemas import BUILTIN_STATUSES, LeadStatusCreate
 from app.services.auth_dep import CurrentUser, current_user, require_admin
 from app.services.responses import ok
 
@@ -26,6 +26,8 @@ async def list_lead_statuses(user: CurrentUser = Depends(current_user)):
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_lead_status(payload: LeadStatusCreate, user: CurrentUser = Depends(require_admin)):
+    if payload.name.lower() in BUILTIN_STATUSES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f'"{payload.name}" is already a built-in status')
     async with tenant_tx(user.tenant_id) as conn:
         try:
             row = await conn.fetchrow(

@@ -1,13 +1,14 @@
-import csv
-import io
+import asyncio
+from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.db import tenant_tx
 from app.models.schemas import BUILTIN_STATUSES, BulkDeleteRequest, LeadStatusUpdate
 from app.routers.recordings import audio_url
 from app.services.auth_dep import CurrentUser, current_user, require_admin
+from app.services.google_sheets import create_formatted_sheet
 from app.services.responses import deleted_and_skipped, ok
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
@@ -16,8 +17,8 @@ router = APIRouter(prefix="/api/leads", tags=["leads"])
 # or its most recent contact was a call nobody picked up. Purely computed
 # from existing columns -- no new table, no field anyone has to set by hand.
 NEEDS_ATTENTION_SQL = (
-    "(l.status = 'new' AND l.last_contact_at < now() - interval '3 days') "
-    "OR (lc.kind = 'call' AND lc.was_answered = false)"
+    "COALESCE((l.status = 'new' AND l.last_contact_at < now() - interval '3 days') "
+    "OR (lc.kind = 'call' AND lc.was_answered = false), false)"
 )
 
 
@@ -111,18 +112,17 @@ async def export_leads(
             *args,
         )
 
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(["Lead ID", "Phone", "Campaign", "Status",
-                "First Contact", "Last Contact", "Calls", "Texts", "Needs Attention"])
-    for r in rows:
-        w.writerow([str(r["id"]), r["phone_e164"], r["campaign_name"], r["status"],
-                    r["first_contact_at"], r["last_contact_at"],
-                    r["call_count"], r["sms_count"], r["needs_attention"]])
-    return Response(
-        content=buf.getvalue(), media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="leads.csv"'},
-    )
+    header = ["Lead ID", "Phone", "Campaign", "Status",
+              "First Contact", "Last Contact", "Calls", "Texts", "Needs Attention"]
+    data_rows = [
+        [str(r["id"]), r["phone_e164"], r["campaign_name"], r["status"],
+         r["first_contact_at"], r["last_contact_at"],
+         r["call_count"], r["sms_count"], "Yes" if r["needs_attention"] else "No"]
+        for r in rows
+    ]
+    name = f"VOS Connect Leads — {datetime.now(timezone.utc):%Y-%m-%d %H:%M}"
+    url = await asyncio.to_thread(create_formatted_sheet, name, header, data_rows, user.email)
+    return ok({"url": url})
 
 
 @router.get("/{lead_id}")
@@ -183,12 +183,14 @@ async def update_status(
         if previous is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead not found")
 
-        if payload.status not in BUILTIN_STATUSES:
-            known = await conn.fetchval(
-                "SELECT 1 FROM lead_statuses WHERE name = $1", payload.status
+        new_status = payload.status
+        if new_status not in BUILTIN_STATUSES:
+            canonical = await conn.fetchval(
+                "SELECT name::text FROM lead_statuses WHERE name = $1", new_status
             )
-            if not known:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, f'Unknown status "{payload.status}"')
+            if canonical is None:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, f'Unknown status "{new_status}"')
+            new_status = canonical
 
         row = await conn.fetchrow(
             """
@@ -197,7 +199,7 @@ async def update_status(
             WHERE id = $1
             RETURNING id, status, status_note, status_updated_at
             """,
-            lead_id, payload.status, payload.note, user.id,
+            lead_id, new_status, payload.note, user.id,
         )
         await conn.execute(
             """

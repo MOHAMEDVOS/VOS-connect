@@ -54,17 +54,23 @@ export default function Recordings() {
     }
   );
 
-  async function exportCsv() {
+  const [exporting, setExporting] = useState(false);
+
+  async function exportToSheet() {
+    setExporting(true);
     try {
-      await api.exportRecordingsCsv({
+      const { url } = await api.exportRecordingsToSheet({
         ...(campaignId ? { campaign_id: campaignId } : {}),
         ...(status ? { status } : {}),
         ...(kind ? { kind } : {}),
         ...(dateFrom ? { date_from: dateFrom } : {}),
         ...(dateTo ? { date_to: dateTo } : {}),
       });
+      window.open(url, "_blank", "noopener,noreferrer");
     } catch (e) {
-      setMutationError(e instanceof Error ? e.message : "Could not export CSV");
+      setMutationError(e instanceof Error ? e.message : "Could not create the Google Sheet");
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -125,10 +131,11 @@ export default function Recordings() {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={exportCsv}
-            className="rounded-full border border-b-subtle bg-surface-card px-3.5 py-1.5 text-sm font-medium text-t-secondary transition-colors hover:bg-[var(--hover-overlay)]"
+            onClick={exportToSheet}
+            disabled={exporting}
+            className="rounded-full border border-b-subtle bg-surface-card px-3.5 py-1.5 text-sm font-medium text-t-secondary transition-colors hover:bg-[var(--hover-overlay)] disabled:opacity-60"
           >
-            Export CSV
+            {exporting ? "Exporting…" : "Export to Google Sheets"}
           </button>
           <BulkActionBar
             count={selected.size}

@@ -4,10 +4,9 @@ Twilio URLs need account credentials to play, so they're proxied through this
 app instead of shipping those credentials to the browser.
 """
 
-import csv
-import io
+import asyncio
 import logging
-from datetime import date
+from datetime import date, datetime, timezone
 from uuid import UUID
 
 import httpx
@@ -17,6 +16,7 @@ from app.db import tenant_tx
 from app.models.schemas import BulkDeleteRequest
 from app.services import twilio_client
 from app.services.auth_dep import CurrentUser, current_user, require_admin
+from app.services.google_sheets import create_formatted_sheet
 from app.services.responses import deleted_and_skipped, ok
 
 log = logging.getLogger(__name__)
@@ -55,7 +55,7 @@ async def list_recordings(
         where.append(f"c.occurred_at >= ${len(args)}")
     if date_to:
         args.append(date_to)
-        where.append(f"c.occurred_at < ${len(args)} + interval '1 day'")
+        where.append(f"c.occurred_at < ${len(args)}::date + interval '1 day'")
     clause = f"WHERE {' AND '.join(where)}" if where else ""
 
     args.extend([limit, offset])
@@ -91,7 +91,7 @@ async def list_recordings(
 async def export_recordings(
     user: CurrentUser = Depends(current_user),
     campaign_id: UUID | None = None,
-    status: str | None = None,
+    status_filter: str | None = Query(default=None, alias="status"),
     kind: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -101,8 +101,8 @@ async def export_recordings(
     if campaign_id:
         args.append(campaign_id)
         where.append(f"c.campaign_id = ${len(args)}")
-    if status:
-        args.append(status)
+    if status_filter:
+        args.append(status_filter)
         where.append(f"l.status = ${len(args)}")
     if kind:
         args.append(kind)
@@ -112,7 +112,7 @@ async def export_recordings(
         where.append(f"c.occurred_at >= ${len(args)}")
     if date_to:
         args.append(date_to)
-        where.append(f"c.occurred_at < ${len(args)} + interval '1 day'")
+        where.append(f"c.occurred_at < ${len(args)}::date + interval '1 day'")
     clause = f"WHERE {' AND '.join(where)}" if where else ""
 
     async with tenant_tx(user.tenant_id) as conn:
@@ -130,16 +130,15 @@ async def export_recordings(
             *args,
         )
 
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(["When", "Homeowner", "Campaign", "Type", "Length (seconds)", "Answered", "Status"])
-    for r in rows:
-        w.writerow([r["occurred_at"], r["phone_e164"], r["campaign_name"], r["kind"],
-                    r["duration_seconds"], r["was_answered"], r["lead_status"]])
-    return Response(
-        content=buf.getvalue(), media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="call-history.csv"'},
-    )
+    header = ["When", "Homeowner", "Campaign", "Type", "Length (seconds)", "Answered", "Status"]
+    data_rows = [
+        [r["occurred_at"], r["phone_e164"], r["campaign_name"], r["kind"],
+         r["duration_seconds"], "Yes" if r["was_answered"] else "No", r["lead_status"]]
+        for r in rows
+    ]
+    name = f"VOS Connect Call History — {datetime.now(timezone.utc):%Y-%m-%d %H:%M}"
+    url = await asyncio.to_thread(create_formatted_sheet, name, header, data_rows, user.email)
+    return ok({"url": url})
 
 
 @router.get("/{contact_id}/audio")

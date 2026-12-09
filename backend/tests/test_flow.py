@@ -506,27 +506,64 @@ r = client.get("/api/leads?needs_attention=false", headers=hdr)
 check("needs_attention=false excludes the flagged lead",
       all(lead["id"] != missed_lead_id for lead in r.json()["data"]), r.json())
 
-print("\n24. CSV export for leads and call history")
-import csv
-import io
+print("\n24. Google Sheets export for leads and call history")
+import re
 
-r = client.get("/api/leads/export", headers=hdr)
-check("leads export responds with CSV", r.status_code == 200 and r.headers["content-type"].startswith("text/csv"), r.headers)
-reader = csv.reader(io.StringIO(r.text))
-export_rows = list(reader)
-check("leads export has a header row and at least one data row", len(export_rows) >= 2, export_rows)
-header = export_rows[0]
+SHEET_URL_RE = re.compile(r"^https://docs\.google\.com/spreadsheets/d/[\w-]+/edit$")
+created_sheet_ids = []
 
-r = client.get("/api/recordings/export", headers=hdr)
-check("call history export responds with CSV", r.status_code == 200 and r.headers["content-type"].startswith("text/csv"), r.headers)
 
-# A campaign name with a comma must not shift the CSV's columns.
-psql(f"UPDATE campaigns SET name = 'Recording Delete Test, Inc.' WHERE id = '{CAMP_C}'")
-r = client.get("/api/leads/export", headers=hdr)
-reader = csv.reader(io.StringIO(r.text))
-rows_by_id = {row[0]: row for row in list(reader)[1:]}
-check("a campaign name containing a comma doesn't break the CSV's column count",
-      len(rows_by_id[missed_lead_id]) == len(header), rows_by_id.get(missed_lead_id))
+def _sheet_id_from_url(url):
+    return url.rsplit("/", 2)[1]
+
+
+# Sharing a Sheet needs a real Google account -- production only ever has one,
+# since sign-in is Google-only, but the password-login test fixtures ("a@example.com")
+# aren't real accounts, and Drive's sharing API rejects them. Set
+# TEST_SHEETS_SHARE_EMAIL to a real Google account to exercise this live;
+# without it, this section is skipped rather than failing on a fake address.
+real_email = os.environ.get("TEST_SHEETS_SHARE_EMAIL")
+if not real_email:
+    print("  SKIPPED (set TEST_SHEETS_SHARE_EMAIL to a real Google account to run this section)")
+    client.__exit__(None, None, None)
+    print("\n" + "="*60)
+    if failures:
+        print(f"{len(failures)} FAILED: " + ", ".join(failures))
+        sys.exit(1)
+    print("ALL CHECKS PASSED")
+    sys.exit(0)
+
+psql(f"INSERT INTO users (tenant_id,email,password_hash,role) VALUES ('{TENANT_A}','{real_email}','{pw}','admin')")
+real_tok = client.post("/api/auth/login",
+    json={"email": real_email, "password": "correct-horse"}).json()
+hdr_real = {"Authorization": f"Bearer {real_tok['data']['token']}"}
+
+r = client.get("/api/leads/export", headers=hdr_real)
+check("leads export creates a Google Sheet", r.status_code == 200 and r.json()["success"], r.json())
+leads_url = r.json()["data"]["url"]
+check("leads export returns a real Sheets URL", bool(SHEET_URL_RE.match(leads_url)), leads_url)
+created_sheet_ids.append(_sheet_id_from_url(leads_url))
+
+r = client.get("/api/recordings/export", headers=hdr_real)
+check("call history export creates a Google Sheet", r.status_code == 200 and r.json()["success"], r.json())
+recordings_url = r.json()["data"]["url"]
+check("call history export returns a real Sheets URL", bool(SHEET_URL_RE.match(recordings_url)), recordings_url)
+created_sheet_ids.append(_sheet_id_from_url(recordings_url))
+
+# A campaign name with a comma or a leading "=" is a CSV/formula-injection risk for a
+# delimited file -- a Sheet writes each field as its own cell, so this must just work.
+psql(f"UPDATE campaigns SET name = '=1+1, Inc.' WHERE id = '{CAMP_C}'")
+r = client.get("/api/leads/export", headers=hdr_real)
+check("a campaign name with a comma and a leading = doesn't break the export", r.status_code == 200 and r.json()["success"], r.json())
+created_sheet_ids.append(_sheet_id_from_url(r.json()["data"]["url"]))
+
+from app.services.google_sheets import _build_drive, _credentials
+_drive = _build_drive(_credentials())
+for sid in created_sheet_ids:
+    try:
+        _drive.files().delete(fileId=sid, supportsAllDrives=True).execute()
+    except Exception:
+        pass  # best-effort cleanup of this run's test sheets; not a check
 
 client.__exit__(None, None, None)
 

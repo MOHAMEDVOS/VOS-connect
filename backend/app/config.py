@@ -1,7 +1,9 @@
 from functools import lru_cache
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_PLACEHOLDER_JWT_SECRET = "change-me-in-production"
 
 
 class Settings(BaseSettings):
@@ -20,8 +22,6 @@ class Settings(BaseSettings):
     @property
     def app_database_url(self) -> str:
         """database_url with the credentials swapped for the app role."""
-        from urllib.parse import urlsplit, urlunsplit
-
         parts = urlsplit(self.database_url)
         host = parts.hostname or "localhost"
         netloc = f"{self.app_db_user}:{quote(self.app_db_password, safe='')}@{host}"
@@ -29,11 +29,9 @@ class Settings(BaseSettings):
             netloc += f":{parts.port}"
         return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
-    # Placeholder only -- every login token is trusted by claim alone with no
-    # per-request DB re-check (see auth_dep.current_user), so signing with this
-    # checked-in value would let anyone forge an owner token. assert_jwt_secret_configured()
-    # refuses to start the app if this was never overridden.
-    jwt_secret: str = "change-me-in-production"
+    # Placeholder -- tokens are trusted by claim alone (see auth_dep.current_user),
+    # so this must be overridden or anyone could forge one. See assert_jwt_secret_configured.
+    jwt_secret: str = _PLACEHOLDER_JWT_SECRET
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 12
 
@@ -64,6 +62,12 @@ class Settings(BaseSettings):
         "This call may be recorded for quality purposes."
     )
 
+    # Service account used to create and format the Google Sheets that
+    # Leads/Call History export to -- distinct from google_client_id, which
+    # only verifies "Sign in with Google" and cannot write to Drive/Sheets.
+    google_service_account_json: str = ""
+    google_exports_folder_id: str = ""
+
     public_base_url: str = "http://localhost:8000"
     cors_origins: str = "http://localhost:5173"
 
@@ -77,16 +81,8 @@ def get_settings() -> Settings:
     return Settings()
 
 
-_PLACEHOLDER_JWT_SECRET = "change-me-in-production"
-
-
 def assert_jwt_secret_configured() -> None:
-    """Refuse to start if JWT_SECRET was never overridden.
-
-    Same reasoning as db.assert_isolation_enforced(): a missing env var here
-    fails *silently* otherwise -- the app boots fine and signs tokens with a
-    secret anyone can read in this file on GitHub.
-    """
+    """Refuse to start if JWT_SECRET was never overridden -- otherwise this fails silently."""
     if get_settings().jwt_secret == _PLACEHOLDER_JWT_SECRET:
         raise RuntimeError(
             "Refusing to start: JWT_SECRET is unset, so tokens would be signed "

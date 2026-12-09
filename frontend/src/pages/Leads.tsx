@@ -44,15 +44,21 @@ export default function Leads() {
     }
   );
 
-  async function exportCsv() {
+  const [exporting, setExporting] = useState(false);
+
+  async function exportToSheet() {
+    setExporting(true);
     try {
-      await api.exportLeadsCsv({
+      const { url } = await api.exportLeadsToSheet({
         ...(status ? { status } : {}),
         ...(campaignId ? { campaign_id: campaignId } : {}),
         ...(needsAttention ? { needs_attention: true } : {}),
       });
+      window.open(url, "_blank", "noopener,noreferrer");
     } catch (e) {
-      setMutationError(e instanceof Error ? e.message : "Could not export CSV");
+      setMutationError(e instanceof Error ? e.message : "Could not create the Google Sheet");
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -111,10 +117,11 @@ export default function Leads() {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={exportCsv}
-            className="rounded-full border border-b-subtle bg-surface-card px-3.5 py-1.5 text-sm font-medium text-t-secondary transition-colors hover:bg-[var(--hover-overlay)]"
+            onClick={exportToSheet}
+            disabled={exporting}
+            className="rounded-full border border-b-subtle bg-surface-card px-3.5 py-1.5 text-sm font-medium text-t-secondary transition-colors hover:bg-[var(--hover-overlay)] disabled:opacity-60"
           >
-            Export CSV
+            {exporting ? "Exporting…" : "Export to Google Sheets"}
           </button>
           <BulkActionBar
             count={selected.size}
