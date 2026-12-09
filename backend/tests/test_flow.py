@@ -228,7 +228,22 @@ r = client.get("/api/numbers/available?area_code=602", headers=hdr)
 check("clear error when Twilio is not connected", r.status_code == 409, r.status_code)
 check("error names the fix", "TWILIO_ACCOUNT_SID" in r.json().get("error", ""), r.json())
 nums = client.get("/api/numbers", headers=hdr).json()["data"]
-check("numbers list is scoped to the tenant", all(n["phone_e164"].startswith("+1555999") for n in nums), nums)
+check("numbers list is scoped to the tenant",
+      all(n["phone_e164"] != "+15559991111" for n in nums), nums)
+
+num_id = psql_value("SELECT id FROM tracking_numbers WHERE phone_e164='+15559990000'")
+r = client.patch(f"/api/numbers/{num_id}", headers=hdr, json={"destination_e164": None})
+check("explicit null destination is rejected, not cleared", r.status_code == 422, r.json())
+dest_after = psql_value(f"SELECT destination_e164 FROM tracking_numbers WHERE id='{num_id}'")
+check("destination unchanged after the rejected null", dest_after == "+15551110000", dest_after)
+
+r = client.post("/api/numbers/purchase", headers=hdr,
+                json={"campaign_id": CAMP_A, "phone_e164": "abcdefgh", "destination_e164": "+15551110000"})
+check("purchasing a bad phone number is rejected", r.status_code == 422, r.json())
+check("error keeps the old message", "Invalid phone number" in r.json().get("error", ""), r.json())
+
+r = client.get("/api/stats/campaigns/99999999-9999-9999-9999-999999999999", headers=hdr)
+check("stats for an unknown campaign is 404, not a hung loading state", r.status_code == 404, r.status_code)
 
 
 
@@ -290,11 +305,11 @@ def google_login(email, sub, name="Test User", verified=True):
     auth_router._pending_claims = fake_claims(email, sub, name, verified)
     return client.post("/api/auth/google", json={"credential": "fake"})
 
+tenant_count_before = psql_value("SELECT count(*) FROM tenants")
 r = google_login("nobody-invited@example.com", "sub-uninvited")
 check("uninvited Google account is rejected", r.status_code == 403, r.status_code)
-out = psql("SELECT count(*) FROM tenants")
 check("nothing was created for the rejected sign-in",
-      out.stdout.strip() == psql("SELECT count(*) FROM tenants").stdout.strip())
+      psql_value("SELECT count(*) FROM tenants") == tenant_count_before)
 
 # owner@resvatest.com was seeded with a password in test 16 (a pre-existing
 # account), so this covers *linking* -- Google matches by email, attaches the
@@ -308,7 +323,7 @@ check("it links to their existing tenant, not a new one",
 check("owner is flagged is_owner", r.json()["data"]["user"]["is_owner"] is True)
 new_tenant_id = r.json()["data"]["user"]["tenant_id"]
 
-r2 = google_login("owner@resvatest.com", "sub-owner-first-time")  # placeholder, replaced below
+r2 = google_login("owner@resvatest.com", "sub-owner-first-time")
 check("second sign-in reuses the same account, no duplicate tenant",
       r2.json()["data"]["user"]["tenant_id"] == new_tenant_id, r2.json())
 out = psql(f"SELECT google_sub FROM tenants t JOIN users u ON u.tenant_id=t.id WHERE t.id='{new_tenant_id}'")
@@ -373,8 +388,8 @@ r = client.post("/api/campaigns/bulk-delete", headers=hdr_owner, json={"ids": [C
 check("once the number is released, the campaign deletes", CAMP_A in r.json()["data"]["deleted"], r.json())
 out = psql(f"SELECT count(*) FROM leads WHERE campaign_id='{CAMP_A}'")
 check("its leads cascaded away", " 0" in out.stdout, out.stdout)
-out = psql(f"SELECT count(*) FROM tracking_numbers WHERE id IS NOT NULL AND campaign_id='{CAMP_A}'")
-check("its (released) number was not deleted, just unassigned", " 0" in out.stdout, out.stdout)
+out = psql("SELECT count(*) FROM tracking_numbers WHERE phone_e164='+15559990000' AND campaign_id IS NULL")
+check("its (released) number was not deleted, just unassigned", " 1" in out.stdout, out.stdout)
 
 print("\n20. Bulk delete: recordings only touches rows with a recording")
 # CAMP_A was deleted in test 19 -- its old number now has campaign_id = NULL
@@ -409,6 +424,26 @@ out = psql(f"SELECT count(*) FROM contacts WHERE id='{rec_id}'")
 check("recording contact actually gone from the DB", " 0" in out.stdout, out.stdout)
 out = psql(f"SELECT count(*) FROM contacts WHERE id='{sms_row}'")
 check("sms contact still exists in the DB", " 1" in out.stdout, out.stdout)
+
+print("\n21. Label CRUD")
+r = client.get("/api/labels", headers=hdr)
+check("labels list starts empty", r.status_code == 200 and r.json()["data"] == [], r.json())
+
+r = client.post("/api/labels", headers=hdr, json={"name": "VIP", "color": "#2563eb"})
+check("creating a label succeeds", r.status_code == 201, r.json())
+label_id = r.json()["data"]["id"]
+
+r = client.post("/api/labels", headers=hdr, json={"name": "vip", "color": "#0f9d58"})
+check("duplicate label name (any case) is rejected", r.status_code == 400, r.json())
+
+r = client.post("/api/labels", headers=hdr, json={"name": "Bad", "color": "#000000"})
+check("a color outside the fixed palette is rejected", r.status_code == 422, r.json())
+
+r = client.delete(f"/api/labels/{label_id}", headers=hdr)
+check("deleting a label succeeds", r.status_code == 200, r.json())
+
+r = client.get("/api/labels", headers=hdr)
+check("deleted label is gone", r.json()["data"] == [], r.json())
 
 
 client.__exit__(None, None, None)

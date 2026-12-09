@@ -11,8 +11,9 @@ from fastapi.staticfiles import StaticFiles
 from app.config import assert_jwt_secret_configured, get_settings
 from app.db import assert_isolation_enforced, close_pool, init_pool
 from app.routers import (
-    auth, campaigns, integrations, leads, numbers, public, recordings, stats, webhooks,
+    auth, campaigns, integrations, labels, leads, numbers, public, recordings, stats, webhooks,
 )
+from app.services.twilio_client import TwilioError, TwilioNotConfigured
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -58,11 +59,24 @@ async def validation_error(request, exc: RequestValidationError):
     )
 
 
+# Twilio provisioning (search/buy a number) hits the same two failure modes
+# everywhere it's called, so the routers raise these and never catch them.
+@app.exception_handler(TwilioNotConfigured)
+async def twilio_not_configured(request, exc: TwilioNotConfigured):
+    return JSONResponse(status_code=409, content={"success": False, "error": str(exc)})
+
+
+@app.exception_handler(TwilioError)
+async def twilio_error(request, exc: TwilioError):
+    return JSONResponse(status_code=502, content={"success": False, "error": str(exc)})
+
+
 app.include_router(public.router)
 app.include_router(auth.router)
 app.include_router(campaigns.router)
 app.include_router(leads.router)
 app.include_router(integrations.router)
+app.include_router(labels.router)
 app.include_router(numbers.router)
 app.include_router(recordings.router)
 app.include_router(stats.router)

@@ -1,7 +1,24 @@
-from datetime import date, datetime
+import re
+from datetime import date
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
+from pydantic_core import PydanticCustomError
+
+from app.services.phone import to_e164
+
+
+def _as_e164(raw: str) -> str:
+    normalized = to_e164(raw)
+    if normalized is None:
+        raise PydanticCustomError("invalid_phone", "Invalid phone number")
+    return normalized
+
+
+E164 = Annotated[
+    str, StringConstraints(min_length=8, max_length=20), AfterValidator(_as_e164)
+]
 
 
 # ----------------------------------------------------------------- auth
@@ -24,14 +41,6 @@ class GoogleLoginRequest(BaseModel):
     credential: str  # the ID token JWT from Google Identity Services
 
 
-class UserOut(BaseModel):
-    id: UUID
-    tenant_id: UUID
-    email: str
-    full_name: str | None
-    role: str
-
-
 # ------------------------------------------------------------ campaigns
 class CampaignCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
@@ -49,36 +58,16 @@ class CampaignUpdate(BaseModel):
     notes: str | None = None
 
 
-# ------------------------------------------------------ tracking numbers
-class TrackingNumberCreate(BaseModel):
-    phone_e164: str = Field(min_length=8, max_length=20)
-    destination_e164: str = Field(min_length=8, max_length=20)
-    campaign_id: UUID | None = None
-    provider: str = Field(default="twilio", pattern="^(twilio|telnyx)$")
-    provider_number_id: str | None = None
-
-
 # ---------------------------------------------------------------- leads
 class LeadStatusUpdate(BaseModel):
     status: str = Field(pattern="^(new|qualified|lost)$")
     note: str | None = None
 
 
-class LeadOut(BaseModel):
-    id: UUID
-    campaign_id: UUID
-    phone_e164: str
-    first_contact_at: datetime
-    last_contact_at: datetime
-    status: str
-    status_note: str | None
-    contact_count: int = 0
-
-
 class PurchaseNumberRequest(BaseModel):
     campaign_id: UUID
-    phone_e164: str = Field(min_length=8, max_length=20)
-    destination_e164: str = Field(min_length=8, max_length=20)
+    phone_e164: E164
+    destination_e164: E164
     name: str | None = Field(default=None, max_length=120)
     whisper_message: str | None = Field(default=None, max_length=300)
     record_calls: bool = True
@@ -87,7 +76,8 @@ class PurchaseNumberRequest(BaseModel):
 
 class NumberUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=120)
-    destination_e164: str | None = Field(default=None, min_length=8, max_length=20)
+    # Not Optional: omitting it is fine, but explicit null must still 422, not clear it.
+    destination_e164: E164 = None  # type: ignore[assignment]
     whisper_message: str | None = Field(default=None, max_length=300)
     record_calls: bool | None = None
     forward_sms: bool | None = None
@@ -97,3 +87,15 @@ class NumberUpdate(BaseModel):
 
 class BulkDeleteRequest(BaseModel):
     ids: list[UUID] = Field(min_length=1, max_length=500)
+
+
+# ---------------------------------------------------------------- labels
+LABEL_COLORS = (
+    "#2563eb", "#0f9d58", "#d97706", "#dc2626",
+    "#7c3aed", "#0891b2", "#db2777", "#64748b",
+)
+
+
+class LabelCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    color: str = Field(pattern="^(" + "|".join(re.escape(c) for c in LABEL_COLORS) + ")$")
