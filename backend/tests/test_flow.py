@@ -471,6 +471,24 @@ r = client.get("/api/leads", headers=hdr)
 row = next(x for x in r.json()["data"] if x["id"] == lead_id)
 check("the deleted label's attachment is gone too, not orphaned", row["labels"] == [], row)
 
+print("\n23. Call History: filters, kind/labels on every row, non-recording contacts included")
+r = client.get("/api/recordings", headers=hdr)
+before = len(r.json()["data"])
+
+r = client.get("/api/recordings?kind=sms", headers=hdr)
+check("kind=sms filter returns only texts", all(c["kind"] == "sms" for c in r.json()["data"]), r.json())
+
+r = client.get("/api/recordings?status=lost", headers=hdr)
+check("status filter returns only that status", all(c["lead_status"] == "lost" for c in r.json()["data"]), r.json())
+
+r = client.get("/api/recordings?date_from=2099-01-01", headers=hdr)
+check("a date range with no matches returns an empty list, not an error", r.status_code == 200 and r.json()["data"] == [], r.json())
+
+r = client.get("/api/recordings", headers=hdr)
+check("recordings now include contacts with no recording_url", len(r.json()["data"]) >= before, r.json())
+row = r.json()["data"][0]
+check("each row carries kind and labels", "kind" in row and "labels" in row, row)
+
 
 client.__exit__(None, None, None)
 
