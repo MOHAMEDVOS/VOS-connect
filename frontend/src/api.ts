@@ -84,8 +84,6 @@ export const api = {
   settings: () => request<{ timezone: string }>("/settings"),
   updateTimezone: (timezone: string) =>
     request<{ timezone: string }>("/settings", { method: "PUT", body: JSON.stringify({ timezone }) }),
-  dailyStats: (params: RangeParams & { campaign_id?: string } = {}) =>
-    request<DailyPoint[]>(`/stats/daily${toQuery(params)}`),
   campaign: (id: string) => request<Campaign>(`/campaigns/${id}`),
   createCampaign: (body: NewCampaign) =>
     request<Campaign>("/campaigns", { method: "POST", body: JSON.stringify(body) }),
@@ -203,12 +201,6 @@ export type RangeParams = {
   date_from?: string;
   date_to?: string;
 };
-
-export interface DailyPoint {
-  day: string;
-  calls: number;
-  texts: number;
-}
 
 /** Contacts (calls + texts) per hour 0-23 and per weekday 1=Mon..7=Sun, in `timezone`. */
 export interface Busiest {

@@ -547,24 +547,11 @@ check("From after To is rejected", r.status_code == 422 and r.json()["success"] 
 r = client.get("/api/stats/summary?date_from=2026-02-01&date_to=2026-02-28", headers=hdr).json()["data"]
 check("summary honours the range", (r["leads"], r["calls"], r["texts"]) == (1, 1, 1), r)
 
-r = client.get(f"/api/stats/daily?campaign_id={CAMP_D}&date_from=2026-02-01&date_to=2026-02-07", headers=hdr)
-days = r.json()["data"]
-check("daily returns one row per day, empty days included", len(days) == 7, days)
-by_day = {d["day"]: d for d in days}
-check("Feb 3 has the call", by_day["2026-02-03"]["calls"] == 1 and by_day["2026-02-03"]["texts"] == 0, by_day)
-check("Feb 5 has the text", by_day["2026-02-05"]["texts"] == 1, by_day)
-check("Feb 4 is a zero day", (by_day["2026-02-04"]["calls"], by_day["2026-02-04"]["texts"]) == (0, 0), by_day)
-all_days = client.get(f"/api/stats/daily?campaign_id={CAMP_D}", headers=hdr).json()["data"]
-check("no range starts at the first contact and runs to today",
-      all_days[0]["day"] == "2026-01-10" and len(all_days) > 30, all_days[:2])
 
 r = client.get(f"/api/stats/campaigns/{CAMP_D}", headers=hdrb)
 check("Client B gets 404 for A's campaign stats", r.status_code == 404, r.status_code)
 rows_b = client.get("/api/stats/campaigns?date_from=2026-02-01", headers=hdrb).json()["data"]
 check("Client B's campaign list never includes A's campaign", all(x["id"] != CAMP_D for x in rows_b), rows_b)
-r = client.get(f"/api/stats/daily?campaign_id={CAMP_D}&date_from=2026-02-01&date_to=2026-02-07", headers=hdrb)
-check("Client B sees only zeros in A's daily chart",
-      all(d["calls"] == 0 and d["texts"] == 0 for d in r.json()["data"]), r.json())
 r = client.get("/api/stats/summary?date_from=2026-02-01&date_to=2026-02-28", headers=hdrb).json()["data"]
 check("Client B's summary excludes A's February activity", (r["leads"], r["calls"], r["texts"]) == (0, 0, 0), r)
 
@@ -640,8 +627,6 @@ check("2 contacts at 08:00 local (calls and texts both count)", b["hours"][8]["c
 check("1 contact at 20:00 local, not 03:00 UTC", (b["hours"][20]["contacts"], b["hours"][3]["contacts"]) == (1, 0), b["hours"])
 check("Tuesday has 2, Sunday has 1 (local day, not UTC Monday)",
       (b["weekdays"][1]["contacts"], b["weekdays"][6]["contacts"], b["weekdays"][0]["contacts"]) == (2, 1, 0), b["weekdays"])
-d = {x["day"]: x for x in client.get(f"/api/stats/daily?campaign_id={CAMP_F}&date_from=2026-05-31&date_to=2026-06-02", headers=hdr).json()["data"]}
-check("daily chart also uses local days: the 03:30 UTC call lands on May 31", d["2026-05-31"]["calls"] == 1 and d["2026-06-01"]["calls"] == 0, d)
 r = client.get(f"/api/stats/campaigns/{CAMP_F}?date_from=2026-05-31&date_to=2026-05-31", headers=hdr).json()["data"]
 check("date ranges use local days too", r["calls"] == 1, r)
 

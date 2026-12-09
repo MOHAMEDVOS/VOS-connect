@@ -79,34 +79,6 @@ _CAMPAIGN_STATS = f"""
     ORDER BY c.mailed_at DESC NULLS LAST, c.created_at DESC
 """
 
-# Longest span returned for "all time", so a years-old tenant doesn't produce a
-# thousand-bar chart. An explicit range is never trimmed.
-_MAX_DAILY_DAYS = 730
-
-_DAILY = f"""
-    WITH bounds AS (
-        SELECT coalesce($2::date, (now() AT TIME ZONE $3::text)::date) AS last_day,
-               $1::date AS first_day
-    ), span AS (
-        SELECT greatest(
-                   coalesce(first_day, (SELECT min(occurred_at AT TIME ZONE $3::text)::date
-                                        FROM contacts WHERE $4::uuid IS NULL OR campaign_id = $4)),
-                   CASE WHEN first_day IS NULL THEN last_day - {_MAX_DAILY_DAYS} END
-               ) AS first_day, last_day
-        FROM bounds
-    )
-    SELECT d::date AS day,
-           count(ct.id) FILTER (WHERE ct.kind = 'call') AS calls,
-           count(ct.id) FILTER (WHERE ct.kind = 'sms')  AS texts
-    FROM span, generate_series(span.first_day::timestamp, span.last_day::timestamp,
-                               interval '1 day') d
-    LEFT JOIN contacts ct
-           ON (ct.occurred_at AT TIME ZONE $3::text)::date = d::date
-          AND ($4::uuid IS NULL OR ct.campaign_id = $4)
-    GROUP BY d ORDER BY d
-"""
-
-
 def _date_range(date_from: date | None = None, date_to: date | None = None) -> tuple:
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "From date is after To date")
@@ -183,20 +155,6 @@ async def summary(user: CurrentUser = Depends(current_user), rng: tuple = Depend
         | _rates(leads=d["leads"], qualified=d["qualified"], mailed=d["mailed"])
         | _answer_rate(d)
     )
-
-
-@router.get("/daily")
-async def daily(
-    user: CurrentUser = Depends(current_user),
-    rng: tuple = Depends(_date_range),
-    campaign_id: UUID | None = None,
-):
-    """Calls and texts per day, one row for every day in the range (zeros included)."""
-    async with tenant_tx(user.tenant_id) as conn:
-        rows = await conn.fetch(
-            _DAILY, *rng, await tenant_timezone(conn, user.tenant_id), campaign_id
-        )
-    return ok([dict(r) for r in rows])
 
 
 _BUSIEST = f"""

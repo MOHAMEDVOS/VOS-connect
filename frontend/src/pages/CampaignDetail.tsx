@@ -3,7 +3,6 @@ import { Link, useParams } from "react-router-dom";
 import { api, type LeadStatus } from "../api";
 import { useLoad } from "../hooks/useLoad";
 import BusiestTimes from "../components/BusiestTimes";
-import DailyChart from "../components/DailyChart";
 import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
 import {
   Card, Empty, ErrorNote, Spinner, STAGE, StatTile, StatusBadge, Td, Th,
@@ -19,12 +18,10 @@ export default function CampaignDetail() {
   );
   const { data: ranged, error: rangedError } = useLoad(() => {
     const p = rangeParams(range);
-    return Promise.all([api.oneCampaignStat(id!, p), api.dailyStats({ ...p, campaign_id: id! }),
-      api.busiest({ ...p, campaign_id: id! }),
-    ]);
+    return Promise.all([api.oneCampaignStat(id!, p), api.busiest({ ...p, campaign_id: id! })]);
   }, [id, range.from, range.to]);
   const [campaign, leads] = data ?? [null, null];
-  const [stat, daily, busiest] = ranged ?? [null, null, null];
+  const [stat, busiest] = ranged ?? [null, null];
   const inRange = range.from !== "" || range.to !== "";
 
   if (error) return <div><ErrorNote message={error} /></div>;
@@ -45,10 +42,10 @@ export default function CampaignDetail() {
       <DateRangePicker value={range} onChange={setRange} />
 
       {rangedError && <ErrorNote message={rangedError} />}
-      {!rangedError && (!stat || !daily || !busiest) && (
+      {!rangedError && (!stat || !busiest) && (
         <div className="flex justify-center py-10"><Spinner size="lg" /></div>
       )}
-      {stat && daily && busiest && (
+      {stat && busiest && (
         <>
           <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
             <StatTile label="Response rate" value={fmtPct(stat.response_rate)}
@@ -61,7 +58,6 @@ export default function CampaignDetail() {
             <StatTile label="Contacts" value={(stat.calls + stat.texts).toLocaleString()}
               sub={`${stat.calls} calls · ${stat.texts} texts`} />
           </section>
-          <DailyChart points={daily} title="Calls and texts per day" />
           <BusiestTimes data={busiest} />
         </>
       )}

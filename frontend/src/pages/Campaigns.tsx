@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { api, type CampaignStat } from "../api";
 import { useLoad } from "../hooks/useLoad";
 import BusiestTimes from "../components/BusiestTimes";
-import DailyChart from "../components/DailyChart";
 import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
 import {
   Card, Empty, ErrorNote, Rate, Spinner, StatTile, STAGE, Td, Th, answeredSub, fmtDuration, fmtPct,
@@ -77,11 +76,11 @@ export default function Campaigns() {
   const { data, error } = useLoad(
     () => {
       const p = rangeParams(range);
-      return Promise.all([api.summary(p), api.campaignStats(p), api.dailyStats(p), api.busiest(p)]);
+      return Promise.all([api.summary(p), api.campaignStats(p), api.busiest(p)]);
     },
     [range.from, range.to]
   );
-  const [summary, rows, daily, busiest] = data ?? [null, null, null, null];
+  const [summary, rows, busiest] = data ?? [null, null, null];
 
   const activeId = selectedId || rows?.[0]?.id || "";
   const selected = rows?.find((c) => c.id === activeId) ?? rows?.[0];
@@ -98,10 +97,10 @@ export default function Campaigns() {
       <DateRangePicker value={range} onChange={setRange} />
 
       {error && <ErrorNote message={error} />}
-      {!error && (!summary || !rows || !daily || !busiest) && (
+      {!error && (!summary || !rows || !busiest) && (
         <div className="flex justify-center py-20"><Spinner size="lg" /></div>
       )}
-      {summary && rows && daily && busiest && <>
+      {summary && rows && busiest && <>
       <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatTile label="Response rate" value={fmtPct(summary.response_rate)}
           sub={`${summary.leads.toLocaleString()} of ${summary.mailed.toLocaleString()} mailed`}
@@ -192,7 +191,6 @@ export default function Campaigns() {
         )}
       </div>
 
-      <DailyChart points={daily} title="Calls and texts per day" />
       <BusiestTimes data={busiest} />
       </>}
     </div>

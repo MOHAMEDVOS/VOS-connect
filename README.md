@@ -17,7 +17,7 @@ React (Vite + TS) + Tailwind · FastAPI · PostgreSQL · Docker → Railway
 
 | Screen | What it is for |
 |---|---|
-| **Campaigns** | Response, qualified and answer rate, average call length, calls and texts per day, and busiest hours/days per mail list, for any date range |
+| **Campaigns** | Response, qualified and answer rate, average call length, and the busiest hour and day per mail list, for any date range |
 | **All leads** | Every homeowner who made contact, filterable by outcome |
 | **Lead detail** | Full contact history, recordings, per-call transcripts with an AI summary, team notes, and the outcome dropdown |
 | **Recordings** | Every call and text in one place, filterable by campaign and searchable by phone number |
@@ -89,7 +89,7 @@ Dashboard on http://localhost:5173, API docs on http://localhost:8000/docs.
 cd backend && ./.venv/bin/python tests/test_flow.py
 ```
 
-219 checks against a real Postgres (`resva_e2e`, dropped and recreated each run)
+212 checks against a real Postgres (`resva_e2e`, dropped and recreated each run)
 so the row-level security policies are genuinely exercised. Covers webhook
 capture, signature rejection, retry idempotency, recording attachment, per-number
 call options, the rate maths, and cross-tenant isolation on both the API and
