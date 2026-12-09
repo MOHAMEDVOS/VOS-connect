@@ -3,9 +3,11 @@ import { Link } from "react-router-dom";
 import { api, type CampaignStat, type LeadStatus } from "../api";
 import AudioPlayer from "../components/AudioPlayer";
 import { useBulkDelete } from "../hooks/useBulkDelete";
+import { useConfirm } from "../hooks/useConfirm";
 import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import StatusPicker, { statusOptions } from "../components/ui/StatusPicker";
 import {
   Card, Empty, ErrorNote, Spinner, Td, Th, fmtDuration, fmtPhone, fmtWhen,
@@ -43,14 +45,22 @@ export default function Recordings() {
   const ids = useMemo(() => (rows ?? []).map((r) => r.id), [rows]);
   const { selected, toggle, toggleAll, clear, allSelected } = useSelection(ids);
 
+  const { confirm, dialogProps } = useConfirm();
   const { deleting, execute: deleteSelected } = useBulkDelete(
     api.bulkDeleteRecordings,
-    (n) => `Delete ${n} recording${n === 1 ? "" : "s"}? The lead itself stays -- only these recorded calls are removed. This cannot be undone.`,
+    (n) => `Delete ${n} call${n === 1 ? "" : "s"}? The lead itself stays -- only these call events are removed. This cannot be undone.`,
     setMutationError,
-    () => {
+    (result) => {
+      if (result.skipped.length > 0) {
+        setMutationError(
+          `${result.skipped.length} selected row${result.skipped.length === 1 ? "" : "s"} ` +
+            `${result.skipped.length === 1 ? "is a text message" : "are text messages"}, which can't be deleted from here.`
+        );
+      }
       clear();
       load();
-    }
+    },
+    confirm
   );
 
   const [exporting, setExporting] = useState(false);
@@ -217,6 +227,7 @@ export default function Recordings() {
           </div>
         )}
       </Card>
+      <ConfirmDialog {...dialogProps} />
     </div>
   );
 }

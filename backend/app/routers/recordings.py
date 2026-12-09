@@ -185,12 +185,12 @@ async def stream_audio(contact_id: UUID, user: CurrentUser = Depends(current_use
 @router.post("/bulk-delete")
 async def bulk_delete(payload: BulkDeleteRequest, user: CurrentUser = Depends(require_admin)):
     """Deletes the call event itself, not just the recording URL -- there is
-    nothing else on that row worth keeping once the recording is gone. Scoped
-    to rows that actually have a recording, so this can't be used to delete an
-    arbitrary text message through the Recordings page."""
+    nothing else on that row worth keeping once it's gone. Scoped to calls
+    (recorded or not), so this can't be used to delete an arbitrary text
+    message through the Recordings page."""
     async with tenant_tx(user.tenant_id) as conn:
         deleted = await conn.fetch(
-            "DELETE FROM contacts WHERE id = ANY($1::uuid[]) AND recording_url IS NOT NULL RETURNING id",
+            "DELETE FROM contacts WHERE id = ANY($1::uuid[]) AND kind = 'call' RETURNING id",
             payload.ids,
         )
     return ok(deleted_and_skipped(payload.ids, deleted))

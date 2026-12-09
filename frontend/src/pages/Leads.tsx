@@ -2,9 +2,11 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, type LeadStatus } from "../api";
 import { useBulkDelete } from "../hooks/useBulkDelete";
+import { useConfirm } from "../hooks/useConfirm";
 import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import StatusPicker, { statusOptions } from "../components/ui/StatusPicker";
 import {
   Card, Empty, ErrorNote, Spinner, Td, Th, fmtPhone, fmtWhen,
@@ -33,6 +35,7 @@ export default function Leads() {
   const ids = useMemo(() => (rows ?? []).map((l) => l.id), [rows]);
   const { selected, toggle, toggleAll, clear, allSelected } = useSelection(ids);
 
+  const { confirm, dialogProps } = useConfirm();
   const { deleting, execute: deleteSelected } = useBulkDelete(
     api.bulkDeleteLeads,
     (n) => `Delete ${n} lead${n === 1 ? "" : "s"}? This permanently removes their call and text history. This cannot be undone.`,
@@ -40,7 +43,8 @@ export default function Leads() {
     () => {
       clear();
       load();
-    }
+    },
+    confirm
   );
 
   const [exporting, setExporting] = useState(false);
@@ -206,6 +210,7 @@ export default function Leads() {
           </div>
         )}
       </Card>
+      <ConfirmDialog {...dialogProps} />
     </div>
   );
 }

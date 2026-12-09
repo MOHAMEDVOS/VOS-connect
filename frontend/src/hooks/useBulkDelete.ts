@@ -5,14 +5,15 @@ export function useBulkDelete<T>(
   run: (ids: string[]) => Promise<T>,
   confirmMessage: (count: number) => string,
   setError: (message: string | null) => void,
-  onResult: (result: T) => void
+  onResult: (result: T) => void,
+  confirm: (message: string) => Promise<boolean>
 ) {
   const [deleting, setDeleting] = useState(false);
 
   const execute = useCallback(
     async (ids: string[]) => {
       if (ids.length === 0) return;
-      if (!confirm(confirmMessage(ids.length))) return;
+      if (!(await confirm(confirmMessage(ids.length)))) return;
       setDeleting(true);
       setError(null);
       try {
@@ -23,7 +24,7 @@ export function useBulkDelete<T>(
         setDeleting(false);
       }
     },
-    [run, confirmMessage, setError, onResult]
+    [run, confirmMessage, setError, onResult, confirm]
   );
 
   return { deleting, execute };

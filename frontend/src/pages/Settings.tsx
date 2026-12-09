@@ -4,9 +4,11 @@ import { api, STATUS_COLORS, type CampaignStat, type TrackingNumber, type User }
 import { useAuth } from "../auth";
 import AddNumberWizard from "../components/AddNumberWizard";
 import { useBulkDelete } from "../hooks/useBulkDelete";
+import { useConfirm } from "../hooks/useConfirm";
 import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { Toggle } from "../components/ui/Toggle";
 import {
   Card, Empty, ErrorNote, Spinner, Td, Th, fmtPhone,
@@ -81,6 +83,7 @@ function NumbersTab() {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [toggling, setToggling] = useState<string | null>(null);
+  const { confirm, dialogProps } = useConfirm();
 
   const { data, error: loadError, reload: load } = useLoad(
     () => Promise.all([api.numbers(), api.campaignStats()]),
@@ -114,10 +117,10 @@ function NumbersTab() {
 
   async function release(n: TrackingNumber) {
     if (
-      !confirm(
+      !(await confirm(
         `Release ${fmtPhone(n.phone_e164)}?\n\nTwilio stops billing for it and it ` +
           `stops collecting leads. Past leads keep their history.`
-      )
+      ))
     )
       return;
     try {
@@ -255,6 +258,7 @@ function NumbersTab() {
           }}
         />
       )}
+      <ConfirmDialog {...dialogProps} />
     </>
   );
 }
@@ -281,6 +285,7 @@ function CampaignsTab() {
 
   const ids = useMemo(() => (rows ?? []).map((c) => c.id), [rows]);
   const { selected, toggle, toggleAll, clear, allSelected } = useSelection(ids);
+  const { confirm, dialogProps } = useConfirm();
 
   const { deleting, execute: deleteSelected } = useBulkDelete(
     api.bulkDeleteCampaigns,
@@ -299,7 +304,8 @@ function CampaignsTab() {
       clear();
       setEditingId(null);
       load();
-    }
+    },
+    confirm
   );
 
   function startEdit(c: CampaignStat) {
@@ -548,6 +554,7 @@ function CampaignsTab() {
           </table>
         )}
       </Card>
+      <ConfirmDialog {...dialogProps} />
     </>
   );
 }
@@ -561,6 +568,7 @@ function StatusesTab() {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
   const [color, setColor] = useState<string>(STATUS_COLORS[0]);
+  const { confirm, dialogProps } = useConfirm();
 
   const { data: rows, error: loadError, reload: load } = useLoad(() => api.leadStatuses(), []);
 
@@ -580,7 +588,7 @@ function StatusesTab() {
   }
 
   async function remove(id: string, label: string) {
-    if (!confirm(`Delete the "${label}" status? Leads using it must be moved first.`)) return;
+    if (!(await confirm(`Delete the "${label}" status? Leads using it must be moved first.`))) return;
     try {
       await api.deleteLeadStatus(id);
       load();
@@ -675,6 +683,7 @@ function StatusesTab() {
           </table>
         )}
       </Card>
+      <ConfirmDialog {...dialogProps} />
     </>
   );
 }
@@ -684,6 +693,7 @@ function TeamTab() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ email: "", full_name: "", role: "member" });
+  const { confirm, dialogProps } = useConfirm();
 
   const { data: rows, error: loadError, reload: load } = useLoad(() => api.users(), []);
 
@@ -707,7 +717,7 @@ function TeamTab() {
   }
 
   async function remove(u: User) {
-    if (!confirm(`Remove ${u.email}? They will no longer be able to sign in.`)) return;
+    if (!(await confirm(`Remove ${u.email}? They will no longer be able to sign in.`))) return;
     try {
       await api.removeUser(u.id);
       load();
@@ -809,6 +819,7 @@ function TeamTab() {
           );
         })()}
       </Card>
+      <ConfirmDialog {...dialogProps} />
     </>
   );
 }
