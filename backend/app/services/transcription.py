@@ -12,6 +12,7 @@ Privacy rules this module keeps:
 import asyncio
 import json
 import logging
+import math
 from uuid import UUID
 
 import asyncpg
@@ -42,6 +43,7 @@ STATUS_FOR_INTENT = {
 
 _POLL_SECONDS = 3
 _MAX_WAIT_SECONDS = 15 * 60
+_MAX_MS = 1e12   # word times above this are malformed (about 31 years of audio)
 _MAX_TRANSCRIPT_CHARS = 30_000   # keeps one very long call from overrunning the model's context
 
 _PROMPT = (
@@ -80,7 +82,8 @@ def _words(body: dict) -> list[dict]:
     """Each spoken word with its time in seconds, in spoken order. A malformed entry is
     skipped, never raised: a bad word must not cost the paid transcript."""
     def is_time(t) -> bool:
-        return isinstance(t, (int, float)) and not isinstance(t, bool)
+        # Bound checked before any division: a 400-digit int must not overflow, and NaN fails the comparisons.
+        return isinstance(t, (int, float)) and not isinstance(t, bool) and 0 <= t < _MAX_MS and math.isfinite(t)
 
     def word(w, speaker: str | None) -> dict | None:
         if not isinstance(w, dict) or not isinstance(w.get("text"), str):

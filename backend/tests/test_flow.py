@@ -1135,6 +1135,18 @@ check("a word without text is skipped",
 check("empty utterances and null top-level words give no words, no error",
       _safe({"utterances": [], "words": None}) == [], _safe({"utterances": [], "words": None}))
 
+GOODW = {"text": "ok", "start": 0, "end": 500, "speaker": "A"}
+OK_ONLY = [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}]
+for _label, _bad in [
+        ("a NaN start", {"text": "bad", "start": float("nan"), "end": 500}),
+        ("an infinite end", {"text": "bad", "start": 0, "end": float("inf")}),
+        ("a negative start", {"text": "bad", "start": -1, "end": 500}),
+        ("a 400-digit start", {"text": "bad", "start": 10**400, "end": 500}),
+        ("a 400-digit end", {"text": "bad", "start": 0, "end": 10**400})]:
+    check(f"{_label} skips only that word", _safe({"utterances": [{"speaker": "A", "words": [_bad, GOODW]}]}) == OK_ONLY,
+          _safe({"utterances": [{"speaker": "A", "words": [_bad, GOODW]}]}))
+check("a result with NaN never reaches the save as non-JSON", _json.dumps(_safe({"words": [{"text": "bad", "start": float("nan"), "end": 5}, dict(GOODW)]}), allow_nan=False) is not None)
+
 # End to end: a completed body with one malformed word keeps the text and the good word.
 _bad_body = {"status": "completed", "text": "ok",
              "utterances": [{"speaker": "A", "text": "ok", "words": [{"text": "bad", "start": 0}, GOOD, None]}]}
@@ -1156,6 +1168,27 @@ cfg.assemblyai_api_key = "aai-test"
 text2, words2 = asyncio.run(transcription._assemblyai_transcribe(b"AUDIO-BYTES"))
 check("a malformed word does not lose the paid transcript", text2 == "Speaker A: ok", text2)
 check("and only the good word is kept", words2 == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}], words2)
+_nan_body = _json.loads('{"status": "completed", "text": "ok", "utterances": [{"speaker": "A", "text": "ok", "words": [{"text": "bad", "start": NaN, "end": Infinity}, {"text": "ok", "start": 0, "end": 500, "speaker": "A"}]}]}')
+_bodies = {"b": _nan_body}
+def _handler3(request):
+    url = str(request.url)
+    if url.endswith("/v2/upload"):
+        return httpx.Response(200, json={"upload_url": "https://cdn.assemblyai.example/u/3"})
+    if url.endswith("/v2/transcript") and request.method == "POST":
+        return httpx.Response(200, json={"id": "tr_3", "status": "queued"})
+    if url.endswith("/v2/transcript/tr_3") and request.method == "GET":
+        return httpx.Response(200, content=_json.dumps(_bodies["b"]).encode(), headers={"content-type": "application/json"})
+    if url.endswith("/v2/transcript/tr_3") and request.method == "DELETE":
+        return httpx.Response(200, json={})
+    return httpx.Response(500)
+transcription.httpx.AsyncClient = lambda **kw: _RealClient(transport=httpx.MockTransport(_handler3), **kw)
+cfg.assemblyai_api_key = "aai-test"
+text3, words3 = asyncio.run(transcription._assemblyai_transcribe(b"AUDIO-BYTES"))
+check("a NaN and an infinite time do not lose the transcript", text3 == "Speaker A: ok", text3)
+check("the good word survives and the result is strict JSON",
+      words3 == OK_ONLY and _json.dumps(words3, allow_nan=False) is not None, words3)
+transcription.httpx.AsyncClient = _RealClient
+cfg.assemblyai_api_key = ""
 transcription.httpx.AsyncClient = _RealClient
 cfg.assemblyai_api_key = ""
 
