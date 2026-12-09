@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 _ASSEMBLYAI = "https://api.assemblyai.com/v2"
 _GROQ = "https://api.groq.com/openai/v1/chat/completions"
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = "openai/gpt-oss-120b"   # the free tier does not include llama-3.3-70b-versatile
 
 INTENTS = ("interested", "not_interested", "wrong_number", "callback_requested", "unclear")
 NO_SPEECH = "No speech was detected in this recording."
