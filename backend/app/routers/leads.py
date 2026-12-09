@@ -1,6 +1,8 @@
+import csv
+import io
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from app.db import tenant_tx
 from app.models.schemas import BUILTIN_STATUSES, BulkDeleteRequest, LeadStatusUpdate
@@ -65,6 +67,62 @@ async def list_leads(
             *args,
         )
     return ok([dict(r) for r in rows])
+
+
+@router.get("/export")
+async def export_leads(
+    user: CurrentUser = Depends(current_user),
+    campaign_id: UUID | None = None,
+    status_filter: str | None = Query(default=None, alias="status"),
+    needs_attention: bool | None = None,
+):
+    where, args = [], []
+    if campaign_id:
+        args.append(campaign_id)
+        where.append(f"l.campaign_id = ${len(args)}")
+    if status_filter:
+        args.append(status_filter)
+        where.append(f"l.status = ${len(args)}")
+    if needs_attention is not None:
+        args.append(needs_attention)
+        where.append(f"({NEEDS_ATTENTION_SQL}) = ${len(args)}")
+    clause = f"WHERE {' AND '.join(where)}" if where else ""
+
+    async with tenant_tx(user.tenant_id) as conn:
+        rows = await conn.fetch(
+            f"""
+            SELECT l.id, l.phone_e164, c.name AS campaign_name, l.status,
+                   l.first_contact_at, l.last_contact_at,
+                   count(ct.id) FILTER (WHERE ct.kind = 'call') AS call_count,
+                   count(ct.id) FILTER (WHERE ct.kind = 'sms')  AS sms_count,
+                   {NEEDS_ATTENTION_SQL} AS needs_attention
+            FROM leads l
+            JOIN campaigns c ON c.id = l.campaign_id
+            LEFT JOIN contacts ct ON ct.lead_id = l.id
+            LEFT JOIN LATERAL (
+                SELECT kind, was_answered FROM contacts
+                WHERE lead_id = l.id ORDER BY occurred_at DESC LIMIT 1
+            ) lc ON true
+            {clause}
+            GROUP BY l.id, c.name, lc.kind, lc.was_answered
+            ORDER BY l.last_contact_at DESC
+            LIMIT 5000
+            """,
+            *args,
+        )
+
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Lead ID", "Phone", "Campaign", "Status",
+                "First Contact", "Last Contact", "Calls", "Texts", "Needs Attention"])
+    for r in rows:
+        w.writerow([str(r["id"]), r["phone_e164"], r["campaign_name"], r["status"],
+                    r["first_contact_at"], r["last_contact_at"],
+                    r["call_count"], r["sms_count"], r["needs_attention"]])
+    return Response(
+        content=buf.getvalue(), media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="leads.csv"'},
+    )
 
 
 @router.get("/{lead_id}")

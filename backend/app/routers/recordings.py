@@ -4,6 +4,8 @@ Twilio URLs need account credentials to play, so they're proxied through this
 app instead of shipping those credentials to the browser.
 """
 
+import csv
+import io
 import logging
 from datetime import date
 from uuid import UUID
@@ -83,6 +85,61 @@ async def list_recordings(
             d["audio_url"] = audio_url(d["id"])
         out.append(d)
     return ok(out)
+
+
+@router.get("/export")
+async def export_recordings(
+    user: CurrentUser = Depends(current_user),
+    campaign_id: UUID | None = None,
+    status: str | None = None,
+    kind: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+):
+    args: list = []
+    where = []
+    if campaign_id:
+        args.append(campaign_id)
+        where.append(f"c.campaign_id = ${len(args)}")
+    if status:
+        args.append(status)
+        where.append(f"l.status = ${len(args)}")
+    if kind:
+        args.append(kind)
+        where.append(f"c.kind = ${len(args)}")
+    if date_from:
+        args.append(date_from)
+        where.append(f"c.occurred_at >= ${len(args)}")
+    if date_to:
+        args.append(date_to)
+        where.append(f"c.occurred_at < ${len(args)} + interval '1 day'")
+    clause = f"WHERE {' AND '.join(where)}" if where else ""
+
+    async with tenant_tx(user.tenant_id) as conn:
+        rows = await conn.fetch(
+            f"""
+            SELECT c.kind, c.occurred_at, l.phone_e164, ca.name AS campaign_name,
+                   c.duration_seconds, c.was_answered, l.status AS lead_status
+            FROM contacts c
+            JOIN leads l      ON l.id = c.lead_id
+            JOIN campaigns ca ON ca.id = c.campaign_id
+            {clause}
+            ORDER BY c.occurred_at DESC
+            LIMIT 5000
+            """,
+            *args,
+        )
+
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["When", "Homeowner", "Campaign", "Type", "Length (seconds)", "Answered", "Status"])
+    for r in rows:
+        w.writerow([r["occurred_at"], r["phone_e164"], r["campaign_name"], r["kind"],
+                    r["duration_seconds"], r["was_answered"], r["lead_status"]])
+    return Response(
+        content=buf.getvalue(), media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="call-history.csv"'},
+    )
 
 
 @router.get("/{contact_id}/audio")

@@ -506,6 +506,27 @@ r = client.get("/api/leads?needs_attention=false", headers=hdr)
 check("needs_attention=false excludes the flagged lead",
       all(lead["id"] != missed_lead_id for lead in r.json()["data"]), r.json())
 
+print("\n24. CSV export for leads and call history")
+import csv
+import io
+
+r = client.get("/api/leads/export", headers=hdr)
+check("leads export responds with CSV", r.status_code == 200 and r.headers["content-type"].startswith("text/csv"), r.headers)
+reader = csv.reader(io.StringIO(r.text))
+export_rows = list(reader)
+check("leads export has a header row and at least one data row", len(export_rows) >= 2, export_rows)
+header = export_rows[0]
+
+r = client.get("/api/recordings/export", headers=hdr)
+check("call history export responds with CSV", r.status_code == 200 and r.headers["content-type"].startswith("text/csv"), r.headers)
+
+# A campaign name with a comma must not shift the CSV's columns.
+psql(f"UPDATE campaigns SET name = 'Recording Delete Test, Inc.' WHERE id = '{CAMP_C}'")
+r = client.get("/api/leads/export", headers=hdr)
+reader = csv.reader(io.StringIO(r.text))
+rows_by_id = {row[0]: row for row in list(reader)[1:]}
+check("a campaign name containing a comma doesn't break the CSV's column count",
+      len(rows_by_id[missed_lead_id]) == len(header), rows_by_id.get(missed_lead_id))
 
 client.__exit__(None, None, None)
 
