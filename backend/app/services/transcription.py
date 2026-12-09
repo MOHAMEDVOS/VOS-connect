@@ -76,7 +76,17 @@ def _dialogue(body: dict) -> str:
     return body.get("text") or ""
 
 
-async def _assemblyai_transcribe(audio: bytes) -> str:
+def _words(body: dict) -> list[dict]:
+    """Each spoken word with its time in seconds, in spoken order."""
+    def word(w: dict, speaker: str | None) -> dict:
+        return {"word": w["text"], "start": round(w["start"] / 1000, 3),
+                "end": round(w["end"] / 1000, 3), "speaker": w.get("speaker") or speaker}
+    if body.get("utterances"):
+        return [word(w, u.get("speaker")) for u in body["utterances"] for w in u.get("words", [])]
+    return [word(w, None) for w in body.get("words") or []]
+
+
+async def _assemblyai_transcribe(audio: bytes) -> tuple[str, list[dict]]:
     headers = {"authorization": get_settings().assemblyai_api_key}
     async with httpx.AsyncClient(timeout=60) as client:
         up = await client.post(f"{_ASSEMBLYAI}/upload", headers=headers, content=audio)
@@ -94,7 +104,7 @@ async def _assemblyai_transcribe(audio: bytes) -> str:
                 poll.raise_for_status()
                 body = poll.json()
                 if body["status"] == "completed":
-                    return _dialogue(body)
+                    return _dialogue(body), _words(body)
                 if body["status"] == "error":
                     raise TranscriptionFailed("The transcription service could not read this recording.")
                 await asyncio.sleep(_POLL_SECONDS)
@@ -192,7 +202,8 @@ async def _apply_lead_status(conn: asyncpg.Connection, tenant_id: UUID, contact_
     )
 
 
-async def _save(tenant_id: UUID, contact_id: UUID, *, lead_status: str | None = None, **fields) -> None:
+async def _save(tenant_id: UUID, contact_id: UUID, *, lead_status: str | None = None,
+                words: list[dict] | None = None, **fields) -> None:
     fields = {"status": None, "transcript": None, "summary": None, "intent": None, "error": None} | fields
     async with tenant_tx(tenant_id) as conn:
         await conn.execute(
@@ -200,11 +211,11 @@ async def _save(tenant_id: UUID, contact_id: UUID, *, lead_status: str | None = 
             UPDATE call_transcripts
             SET status = COALESCE($2, status), transcript = COALESCE($3, transcript),
                 summary = COALESCE($4, summary), intent = COALESCE($5, intent),
-                error = $6, updated_at = now()
+                words = COALESCE($7::jsonb, words), error = $6, updated_at = now()
             WHERE contact_id = $1
             """,
             contact_id, fields["status"], fields["transcript"], fields["summary"],
-            fields["intent"], fields["error"],
+            fields["intent"], fields["error"], json.dumps(words) if words is not None else None,
         )
         if lead_status:
             await _apply_lead_status(conn, tenant_id, contact_id, lead_status)
@@ -239,8 +250,8 @@ async def run_transcription(tenant_id: UUID, contact_id: UUID, recording_url: st
             resp = await twilio_client.fetch_recording(recording_url)
             if resp.status_code >= 300:
                 raise TranscriptionFailed("Could not load the recording.")
-            text = await _assemblyai_transcribe(resp.content)
-            await _save(tenant_id, contact_id, transcript=text)   # status stays 'processing'
+            text, words = await _assemblyai_transcribe(resp.content)
+            await _save(tenant_id, contact_id, transcript=text, words=words)   # status stays 'processing'
         if text.strip():
             summary, intent = await summarize(text)
             lead_status = STATUS_FOR_INTENT[intent]

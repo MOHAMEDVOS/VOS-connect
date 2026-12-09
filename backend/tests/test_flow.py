@@ -709,7 +709,8 @@ from app.services import transcription, twilio_client
 # download; routes, background job, database and row-level security run for real.
 SECRET = "SECRET-TRANSCRIPT-TEXT"
 calls = {"aai": 0, "groq": 0}
-mode = {"fail": False, "bad_json": False, "intent": "interested", "text": f"Speaker A: hello\nSpeaker B: {SECRET}"}
+WORDS = [{"word": "hello", "start": 0.0, "end": 0.4, "speaker": "A"}, {"word": "there", "start": 0.5, "end": 0.9, "speaker": "B"}]
+mode = {"fail": False, "bad_json": False, "intent": "interested", "text": f"Speaker A: hello\nSpeaker B: {SECRET}", "words": WORDS}
 
 async def fake_fetch(url):
     return types.SimpleNamespace(status_code=200, content=b"audio")
@@ -717,7 +718,7 @@ async def fake_aai(audio):
     calls["aai"] += 1
     if mode["fail"]:
         raise RuntimeError("provider body " + SECRET)
-    return mode["text"]
+    return mode["text"], mode.get("words", [])
 async def fake_groq(text):
     calls["groq"] += 1
     if mode["bad_json"]:
@@ -790,6 +791,7 @@ check("the result was saved: completed with summary and intent",
       d["status"] == "completed" and d["intent"] == "interested" and d["summary"] == "Homeowner wants an offer.", d)
 check("the transcript text is stored", SECRET in d["transcript"], d)
 check("transcript responses are never cached", "no-store" in r.headers.get("cache-control", ""), r.headers)
+check("the word times come back in spoken order", d["words"] == WORDS, d["words"])
 
 r = client.post(f"/api/recordings/{c1}/transcribe", headers=hdr)
 check("clicking again does not pay twice", r.json()["data"]["status"] == "completed" and calls == {"aai": 1, "groq": 1}, (r.json(), calls))
@@ -803,6 +805,9 @@ det = client.get(f"/api/leads/{LEAD_E}", headers=hdr)
 crow = next(x for x in det.json()["data"]["contacts"] if x["id"] == c1)
 check("lead detail carries the summary and intent", (crow["transcript_status"], crow["intent"]) == ("completed", "interested"), crow)
 check("but not the text", SECRET not in det.text)
+check("the lead list and Call History never carry word times",
+      "words" not in row and "words" not in crow and "hello" not in lst.text and "hello" not in det.text,
+      (row, crow))
 check("Client B cannot read A's transcript", client.get(f"/api/recordings/{c1}/transcript", headers=hdrb).status_code == 404)
 check("no token, no transcript", client.get(f"/api/recordings/{c1}/transcript").status_code == 401)
 check("Client B's Call History has no summaries",
@@ -840,6 +845,11 @@ client.post(f"/api/recordings/{c5}/transcribe", headers=hdr)
 d = client.get(f"/api/recordings/{c5}/transcript", headers=hdr).json()["data"]
 check("a silent recording is saved as 'no speech' without paying for a summary",
       d["status"] == "completed" and "No speech" in d["summary"] and calls["groq"] == groq_before, d)
+c7 = new_call()
+psql(f"INSERT INTO call_transcripts (tenant_id,contact_id,status,transcript) VALUES ('{TENANT_A}','{c7}','completed','Speaker A: old call')")
+d7 = client.get(f"/api/recordings/{c7}/transcript", headers=hdr).json()["data"]
+check("an old transcript with no word times returns words null, text still there",
+      d7["words"] is None and d7["transcript"] == "Speaker A: old call", d7)
 
 # Lead status set by the call transcript. A status a person chose is never
 # overwritten; a status the AI set can be replaced by a later call.
@@ -940,6 +950,7 @@ transcribe_as(k11, "interested")
 row11 = client.get(f"/api/recordings/{k11}/transcript", headers=hdr).json()["data"]
 check("a Groq failure after transcription is saved as failed", row11["status"] == "failed", row11)
 check("the paid transcript text is kept on the failed row", SECRET in (row11.get("transcript") or ""), row11)
+check("a failed summary keeps the word times", row11.get("words") == WORDS, row11)
 check("and the lead goes to manual review", lead_status(lead11) == "needs manual review", lead_status(lead11))
 mode["bad_json"] = False; mode["intent"] = "not_interested"
 aai_before, groq_before11 = calls["aai"], calls["groq"]
@@ -948,6 +959,7 @@ check("the retry does not pay AssemblyAI again", calls["aai"] == aai_before, cal
 check("the retry calls Groq again", calls["groq"] == groq_before11 + 1, calls)
 row11 = client.get(f"/api/recordings/{k11}/transcript", headers=hdr).json()["data"]
 check("the retry completes", row11["status"] == "completed", row11)
+check("and the retry still has the word times", row11.get("words") == WORDS, row11)
 check("and the lead takes the new verdict", lead_status(lead11) == "not interested", lead_status(lead11))
 
 # item 3: the person's PATCH starts during the AI's lock wait and commits after the AI's event.
@@ -1054,7 +1066,8 @@ def handler(request):
         if polls["n"] < 2:
             return httpx.Response(200, json={"status": "processing"})
         return httpx.Response(200, json={"status": "completed", "text": "hi",
-                                         "utterances": [{"speaker": "A", "text": "Hello"}, {"speaker": "B", "text": "Hi there"}]})
+                                         "utterances": [{"speaker": "A", "text": "Hello", "words": [{"text": "Hello", "start": 100, "end": 400, "speaker": "A"}]},
+                                                        {"speaker": "B", "text": "Hi there", "words": []}]})
     if url.endswith("/v2/transcript/tr_1") and request.method == "DELETE":
         return httpx.Response(200, json={})
     if "groq.com" in url:
@@ -1065,8 +1078,9 @@ _RealClient = httpx.AsyncClient
 transcription.httpx.AsyncClient = lambda **kw: _RealClient(transport=httpx.MockTransport(handler), **kw)
 transcription._POLL_SECONDS = 0
 cfg.assemblyai_api_key, cfg.groq_api_key = "aai-test", "groq-test"
-text = asyncio.run(transcription._assemblyai_transcribe(b"AUDIO-BYTES"))
+text, words = asyncio.run(transcription._assemblyai_transcribe(b"AUDIO-BYTES"))
 check("transcript is built as labelled dialogue", text == "Speaker A: Hello\nSpeaker B: Hi there", text)
+check("word times are seconds, from the utterance's words", words[0]["start"] == 0.1 and words[0]["end"] == 0.4 and words[0]["word"] == "Hello", words)
 check("the audio is uploaded as bytes, not linked", seen[0][0] == "POST" and seen[0][3] == b"AUDIO-BYTES", seen[0])
 check("AssemblyAI gets its key in the authorization header", all(h[2] == "aai-test" for h in seen), [h[2] for h in seen])
 create = _json.loads(seen[1][3])
@@ -1082,6 +1096,17 @@ check("Groq gets bearer auth, JSON mode and the free-tier model",
 check("the summary and intent come back parsed", out == ("S.", "wrong_number"), out)
 transcription.httpx.AsyncClient = _RealClient
 cfg.assemblyai_api_key = cfg.groq_api_key = ""
+
+print("\nP5b. Word times from AssemblyAI bodies")
+check("per-word speakers are kept", transcription._words({"utterances": [{"speaker": "A", "text": "hi", "words": [
+    {"text": "hi", "start": 0, "end": 250, "speaker": "B"}]}]}) == [{"word": "hi", "start": 0.0, "end": 0.25, "speaker": "B"}])
+check("a word without its own speaker takes its utterance's",
+      transcription._words({"utterances": [{"speaker": "A", "words": [{"text": "hi", "start": 0, "end": 250}]}]})
+      == [{"word": "hi", "start": 0.0, "end": 0.25, "speaker": "A"}])
+check("no utterances: the top-level words are used",
+      transcription._words({"utterances": [], "words": [{"text": "yo", "start": 1234, "end": 1500}]})
+      == [{"word": "yo", "start": 1.234, "end": 1.5, "speaker": None}])
+check("an empty body gives no words", transcription._words({}) == [])
 
 print("\nP6. Status names: Interested / Not interested")
 r = client.post("/api/lead-statuses", headers=hdr, json={"name": "Interested", "color": "#2563eb"})

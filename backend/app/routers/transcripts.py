@@ -3,6 +3,7 @@ background, saved once. Transcript text is private customer speech: tenant-scope
 never logged, never in a URL, never cached, and only returned by the GET below --
 list endpoints carry the summary and intent but not the text."""
 
+import json
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
@@ -42,10 +43,13 @@ async def get_transcript(
 ):
     async with tenant_tx(user.tenant_id) as conn:
         row = await conn.fetchrow(
-            "SELECT status, summary, intent, error, transcript FROM call_transcripts WHERE contact_id = $1",
+            "SELECT status, summary, intent, error, transcript, words FROM call_transcripts WHERE contact_id = $1",
             contact_id,
         )
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No transcript for this call")
+    data = dict(row)
+    if isinstance(data["words"], str):   # asyncpg hands jsonb back as text
+        data["words"] = json.loads(data["words"])
     response.headers["Cache-Control"] = "private, no-store"
-    return ok(dict(row))
+    return ok(data)
