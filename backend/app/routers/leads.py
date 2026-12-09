@@ -8,7 +8,7 @@ from app.db import tenant_tx
 from app.models.schemas import BUILTIN_STATUSES, BulkDeleteRequest, LeadStatusUpdate
 from app.routers.recordings import audio_url
 from app.services.auth_dep import CurrentUser, current_user, require_admin
-from app.services.google_sheets import create_formatted_sheet
+from app.services.google_sheets import Column, create_formatted_sheet
 from app.services.responses import deleted_and_skipped, ok
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
@@ -112,16 +112,19 @@ async def export_leads(
             *args,
         )
 
-    header = ["Lead ID", "Phone", "Campaign", "Status",
-              "First Contact", "Last Contact", "Calls", "Texts", "Needs Attention"]
+    columns = [
+        Column("Phone", "phone"), Column("Campaign", "text"), Column("Status", "status"),
+        Column("First Contact", "datetime"), Column("Last Contact", "datetime"),
+        Column("Calls", "number"), Column("Texts", "number"), Column("Needs Attention", "flag"),
+    ]
     data_rows = [
-        [str(r["id"]), r["phone_e164"], r["campaign_name"], r["status"],
+        [r["phone_e164"], r["campaign_name"], r["status"],
          r["first_contact_at"], r["last_contact_at"],
-         r["call_count"], r["sms_count"], "Yes" if r["needs_attention"] else "No"]
+         r["call_count"], r["sms_count"], r["needs_attention"]]
         for r in rows
     ]
     name = f"VOS Connect Leads — {datetime.now(timezone.utc):%Y-%m-%d %H:%M}"
-    url = await asyncio.to_thread(create_formatted_sheet, name, header, data_rows, user.email)
+    url = await asyncio.to_thread(create_formatted_sheet, name, columns, data_rows, user.email)
     return ok({"url": url})
 
 

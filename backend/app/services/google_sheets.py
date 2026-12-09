@@ -6,7 +6,9 @@ user clicked Export.
 """
 
 import json
-from typing import Any
+import re
+from datetime import datetime, timezone
+from typing import Any, NamedTuple
 
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
@@ -18,9 +20,28 @@ SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
 ]
 
-_NAVY = {"red": 0.102, "green": 0.188, "blue": 0.302}      # header background
-_WHITE = {"red": 1, "green": 1, "blue": 1}                 # odd data rows
-_PALE_BLUE = {"red": 0.910, "green": 0.937, "blue": 0.961}  # even data rows
+_NAVY = {"red": 0.090, "green": 0.161, "blue": 0.263}        # header / title background
+_WHITE = {"red": 1, "green": 1, "blue": 1}
+_PALE_BLUE = {"red": 0.906, "green": 0.929, "blue": 0.953}   # even data rows
+_MUTED_GRAY = {"red": 0.420, "green": 0.447, "blue": 0.478}  # subtitle text
+
+# Status / flag color pairs: (background, text). Anything not listed (a
+# tenant's own custom status) falls back to _STATUS_DEFAULT.
+_STATUS_COLORS = {
+    "qualified": ({"red": 0.816, "green": 0.925, "blue": 0.843}, {"red": 0.102, "green": 0.408, "blue": 0.165}),
+    "lost":      ({"red": 0.980, "green": 0.827, "blue": 0.823}, {"red": 0.635, "green": 0.122, "blue": 0.122}),
+    "new":       ({"red": 0.816, "green": 0.878, "blue": 0.973}, {"red": 0.102, "green": 0.282, "blue": 0.573}),
+}
+_STATUS_DEFAULT = ({"red": 0.918, "green": 0.902, "blue": 0.973}, {"red": 0.329, "green": 0.235, "blue": 0.573})
+_FLAG_YES = ({"red": 0.980, "green": 0.827, "blue": 0.823}, {"red": 0.635, "green": 0.122, "blue": 0.122})
+_FLAG_NO = ({"red": 0.906, "green": 0.953, "blue": 0.918}, {"red": 0.188, "green": 0.467, "blue": 0.251})
+
+_SHEETS_EPOCH = datetime(1899, 12, 30)
+
+
+class Column(NamedTuple):
+    header: str
+    kind: str  # "text" | "phone" | "datetime" | "number" | "status" | "flag"
 
 
 def _credentials() -> service_account.Credentials:
@@ -38,15 +59,48 @@ def _build_sheets(creds):
     return build("sheets", "v4", credentials=creds, cache_discovery=False)
 
 
+def _fmt_phone(e164: str | None) -> str:
+    if not e164:
+        return ""
+    digits = re.sub(r"\D", "", e164)
+    if len(digits) == 11 and digits[0] == "1":
+        digits = digits[1:]
+    if len(digits) == 10:
+        return f"({digits[0:3]}) {digits[3:6]}-{digits[6:10]}"
+    return e164
+
+
+def _to_serial(dt: datetime) -> float:
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return (dt - _SHEETS_EPOCH).total_seconds() / 86400
+
+
+def _cell_value(value: Any, kind: str) -> Any:
+    if value is None:
+        return ""
+    if kind == "phone":
+        return _fmt_phone(value)
+    if kind == "datetime":
+        return _to_serial(value) if isinstance(value, datetime) else value
+    if kind in ("flag", "flag_ok"):
+        return "Yes" if value else "No"
+    if kind == "number":
+        return value
+    return str(value)
+
+
 def create_formatted_sheet(
-    name: str, header: list[str], rows: list[list[Any]], share_with_email: str,
+    name: str, columns: list[Column], rows: list[list[Any]], share_with_email: str,
 ) -> str:
-    """Create a Sheet with a navy header row and banded (two-tone) data rows,
-    share it with share_with_email as an editor, and return its URL."""
+    """Create a Sheet with a title banner, a navy header row, banded (two-tone)
+    data rows, and color-coded status/flag cells; share it with
+    share_with_email as an editor; return its URL."""
     settings = get_settings()
     creds = _credentials()
     drive = _build_drive(creds)
     sheets = _build_sheets(creds)
+    n_cols = len(columns)
 
     file = drive.files().create(
         body={
@@ -59,58 +113,120 @@ def create_formatted_sheet(
     ).execute()
     sheet_id = file["id"]
 
-    values = [[str(v) if v is not None else "" for v in row] for row in rows]
+    title_row = [name] + [""] * (n_cols - 1)
+    subtitle_row = [f"{len(rows)} records · generated {datetime.now(timezone.utc):%b %d, %Y %-I:%M %p} UTC"] + [""] * (n_cols - 1)
+    header_row = [c.header for c in columns]
+    data_rows = [[_cell_value(v, c.kind) for v, c in zip(row, columns)] for row in rows]
+
     sheets.spreadsheets().values().update(
         spreadsheetId=sheet_id,
         range="Sheet1!A1",
         valueInputOption="RAW",
-        body={"values": [header] + values},
+        body={"values": [title_row, subtitle_row, header_row] + data_rows},
     ).execute()
 
+    HEADER_ROW_INDEX = 2  # 0-based; rows 0-1 are the title banner
+    first_data_row = HEADER_ROW_INDEX + 1
+
     requests = [
-        {
-            "repeatCell": {
-                "range": {"sheetId": 0, "startRowIndex": 0, "endRowIndex": 1,
-                          "startColumnIndex": 0, "endColumnIndex": len(header)},
-                "cell": {
-                    "userEnteredFormat": {
-                        "backgroundColor": _NAVY,
-                        "textFormat": {"foregroundColor": _WHITE, "bold": True},
-                        "horizontalAlignment": "CENTER",
-                        "verticalAlignment": "MIDDLE",
-                    }
-                },
-                "fields": "userEnteredFormat(backgroundColor,textFormat,horizontalAlignment,verticalAlignment)",
-            }
-        },
-        {"updateSheetProperties": {
-            "properties": {"sheetId": 0, "gridProperties": {"frozenRowCount": 1}},
-            "fields": "gridProperties.frozenRowCount",
+        # Title banner: merged, navy background, large white bold text.
+        {"mergeCells": {"range": {"sheetId": 0, "startRowIndex": 0, "endRowIndex": 1,
+                                   "startColumnIndex": 0, "endColumnIndex": n_cols}, "mergeType": "MERGE_ALL"}},
+        {"mergeCells": {"range": {"sheetId": 0, "startRowIndex": 1, "endRowIndex": 2,
+                                   "startColumnIndex": 0, "endColumnIndex": n_cols}, "mergeType": "MERGE_ALL"}},
+        {"repeatCell": {
+            "range": {"sheetId": 0, "startRowIndex": 0, "endRowIndex": 2, "startColumnIndex": 0, "endColumnIndex": n_cols},
+            "cell": {"userEnteredFormat": {"backgroundColor": _NAVY}},
+            "fields": "userEnteredFormat.backgroundColor",
+        }},
+        {"repeatCell": {
+            "range": {"sheetId": 0, "startRowIndex": 0, "endRowIndex": 1, "startColumnIndex": 0, "endColumnIndex": n_cols},
+            "cell": {"userEnteredFormat": {
+                "textFormat": {"foregroundColor": _WHITE, "bold": True, "fontSize": 14},
+                "verticalAlignment": "MIDDLE",
+            }},
+            "fields": "userEnteredFormat(textFormat,verticalAlignment)",
+        }},
+        {"repeatCell": {
+            "range": {"sheetId": 0, "startRowIndex": 1, "endRowIndex": 2, "startColumnIndex": 0, "endColumnIndex": n_cols},
+            "cell": {"userEnteredFormat": {
+                "textFormat": {"foregroundColor": _MUTED_GRAY, "fontSize": 9},
+                "verticalAlignment": "MIDDLE",
+            }},
+            "fields": "userEnteredFormat(textFormat,verticalAlignment)",
         }},
         {"updateDimensionProperties": {
             "range": {"sheetId": 0, "dimension": "ROWS", "startIndex": 0, "endIndex": 1},
-            "properties": {"pixelSize": 32},
-            "fields": "pixelSize",
+            "properties": {"pixelSize": 36}, "fields": "pixelSize",
+        }},
+        # Column header row: navy background, white bold, centered, frozen.
+        {"repeatCell": {
+            "range": {"sheetId": 0, "startRowIndex": HEADER_ROW_INDEX, "endRowIndex": first_data_row,
+                      "startColumnIndex": 0, "endColumnIndex": n_cols},
+            "cell": {"userEnteredFormat": {
+                "backgroundColor": _NAVY,
+                "textFormat": {"foregroundColor": _WHITE, "bold": True},
+                "horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE",
+            }},
+            "fields": "userEnteredFormat(backgroundColor,textFormat,horizontalAlignment,verticalAlignment)",
+        }},
+        {"updateSheetProperties": {
+            "properties": {"sheetId": 0, "gridProperties": {"frozenRowCount": first_data_row}},
+            "fields": "gridProperties.frozenRowCount",
         }},
     ]
-    if values:
-        requests.append({
-            "addBanding": {
-                "bandedRange": {
-                    "range": {"sheetId": 0, "startRowIndex": 1, "endRowIndex": 1 + len(values),
-                              "startColumnIndex": 0, "endColumnIndex": len(header)},
-                    "rowProperties": {
-                        "firstBandColor": _WHITE,
-                        "secondBandColor": _PALE_BLUE,
-                    },
-                }
-            }
-        })
-    requests.append({
-        "autoResizeDimensions": {
-            "dimensions": {"sheetId": 0, "dimension": "COLUMNS", "startIndex": 0, "endIndex": len(header)}
-        }
-    })
+
+    if data_rows:
+        last_row = first_data_row + len(data_rows)
+        requests.append({"addBanding": {"bandedRange": {
+            "range": {"sheetId": 0, "startRowIndex": first_data_row, "endRowIndex": last_row,
+                      "startColumnIndex": 0, "endColumnIndex": n_cols},
+            "rowProperties": {"firstBandColor": _WHITE, "secondBandColor": _PALE_BLUE},
+        }}})
+
+        for col_i, col in enumerate(columns):
+            if col.kind == "datetime":
+                requests.append({"repeatCell": {
+                    "range": {"sheetId": 0, "startRowIndex": first_data_row, "endRowIndex": last_row,
+                              "startColumnIndex": col_i, "endColumnIndex": col_i + 1},
+                    "cell": {"userEnteredFormat": {"numberFormat": {"type": "DATE_TIME", "pattern": "mmm d, yyyy h:mm am/pm"}}},
+                    "fields": "userEnteredFormat.numberFormat",
+                }})
+            elif col.kind in ("status", "flag", "flag_ok"):
+                # shortcut: one repeatCell per colored cell -- fine up to a few
+                # thousand rows (this export is capped at 5000); past that,
+                # grouping contiguous same-color runs would cut request count.
+                if col.kind == "status":
+                    palette = _STATUS_COLORS
+                elif col.kind == "flag":
+                    palette = {"Yes": _FLAG_YES, "No": _FLAG_NO}      # Yes = bad (e.g. Needs Attention)
+                else:
+                    palette = {"Yes": _FLAG_NO, "No": _FLAG_YES}      # Yes = good (e.g. Answered)
+                for row_i, row in enumerate(rows):
+                    raw = row[col_i]
+                    key = str(raw).lower() if col.kind == "status" else ("Yes" if raw else "No")
+                    bg, fg = palette.get(key, _STATUS_DEFAULT) if col.kind == "status" else palette[key]
+                    sheet_row = first_data_row + row_i
+                    requests.append({"repeatCell": {
+                        "range": {"sheetId": 0, "startRowIndex": sheet_row, "endRowIndex": sheet_row + 1,
+                                  "startColumnIndex": col_i, "endColumnIndex": col_i + 1},
+                        "cell": {"userEnteredFormat": {
+                            "backgroundColor": bg,
+                            "textFormat": {"foregroundColor": fg, "bold": True},
+                            "horizontalAlignment": "CENTER",
+                        }},
+                        "fields": "userEnteredFormat(backgroundColor,textFormat,horizontalAlignment)",
+                    }})
+
+        requests.append({"setBasicFilter": {"filter": {"range": {
+            "sheetId": 0, "startRowIndex": HEADER_ROW_INDEX, "endRowIndex": last_row,
+            "startColumnIndex": 0, "endColumnIndex": n_cols,
+        }}}})
+
+    requests.append({"autoResizeDimensions": {
+        "dimensions": {"sheetId": 0, "dimension": "COLUMNS", "startIndex": 0, "endIndex": n_cols}
+    }})
+
     sheets.spreadsheets().batchUpdate(spreadsheetId=sheet_id, body={"requests": requests}).execute()
 
     drive.permissions().create(

@@ -16,10 +16,16 @@ from app.db import tenant_tx
 from app.models.schemas import BulkDeleteRequest
 from app.services import twilio_client
 from app.services.auth_dep import CurrentUser, current_user, require_admin
-from app.services.google_sheets import create_formatted_sheet
+from app.services.google_sheets import Column, create_formatted_sheet
 from app.services.responses import deleted_and_skipped, ok
 
 log = logging.getLogger(__name__)
+
+
+def _fmt_duration(seconds: int | None) -> str:
+    if not seconds:
+        return ""
+    return f"{seconds // 60}:{seconds % 60:02d}"
 router = APIRouter(prefix="/api/recordings", tags=["recordings"])
 
 
@@ -130,14 +136,17 @@ async def export_recordings(
             *args,
         )
 
-    header = ["When", "Homeowner", "Campaign", "Type", "Length (seconds)", "Answered", "Status"]
+    columns = [
+        Column("When", "datetime"), Column("Homeowner", "phone"), Column("Campaign", "text"),
+        Column("Type", "text"), Column("Duration", "text"), Column("Answered", "flag_ok"), Column("Status", "status"),
+    ]
     data_rows = [
-        [r["occurred_at"], r["phone_e164"], r["campaign_name"], r["kind"],
-         r["duration_seconds"], "Yes" if r["was_answered"] else "No", r["lead_status"]]
+        [r["occurred_at"], r["phone_e164"], r["campaign_name"], r["kind"].upper(),
+         _fmt_duration(r["duration_seconds"]), r["was_answered"], r["lead_status"]]
         for r in rows
     ]
     name = f"VOS Connect Call History — {datetime.now(timezone.utc):%Y-%m-%d %H:%M}"
-    url = await asyncio.to_thread(create_formatted_sheet, name, header, data_rows, user.email)
+    url = await asyncio.to_thread(create_formatted_sheet, name, columns, data_rows, user.email)
     return ok({"url": url})
 
 
