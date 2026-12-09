@@ -9,7 +9,7 @@ import { BulkActionBar } from "../components/ui/BulkActionBar";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import StatusPicker, { statusOptions } from "../components/ui/StatusPicker";
 import {
-  Card, Empty, ErrorNote, Spinner, Td, Th, fmtPhone, fmtWhen,
+  Card, Empty, ErrorNote, Spinner, SuccessNote, Td, Th, fmtPhone, fmtWhen,
 } from "../components/ui";
 
 export default function Leads() {
@@ -48,15 +48,18 @@ export default function Leads() {
   );
 
   const [exporting, setExporting] = useState(false);
+  const [exportedUrl, setExportedUrl] = useState<string | null>(null);
 
   async function exportToSheet() {
     setExporting(true);
+    setExportedUrl(null);
     try {
       const { url } = await api.exportLeadsToSheet({
         ...(status ? { status } : {}),
         ...(campaignId ? { campaign_id: campaignId } : {}),
         ...(needsAttention ? { needs_attention: true } : {}),
       });
+      setExportedUrl(url);
       window.open(url, "_blank", "noopener,noreferrer");
     } catch (e) {
       setMutationError(e instanceof Error ? e.message : "Could not create the Google Sheet");
@@ -145,6 +148,9 @@ export default function Leads() {
       </div>
 
       {mutationError && <ErrorNote message={mutationError} />}
+      {exportedUrl && (
+        <SuccessNote message="Sheet has been exported." url={exportedUrl} linkLabel="Open sheet" />
+      )}
 
       <Card className="overflow-hidden">
         {!rows ? (

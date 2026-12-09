@@ -10,7 +10,7 @@ import { BulkActionBar } from "../components/ui/BulkActionBar";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import StatusPicker, { statusOptions } from "../components/ui/StatusPicker";
 import {
-  Card, Empty, ErrorNote, Spinner, Td, Th, fmtDuration, fmtPhone, fmtWhen,
+  Card, Empty, ErrorNote, Spinner, SuccessNote, Td, Th, fmtDuration, fmtPhone, fmtWhen,
 } from "../components/ui";
 
 const SELECT = "rounded-lg border border-b-subtle bg-surface-card px-3 py-2 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]";
@@ -64,9 +64,11 @@ export default function Recordings() {
   );
 
   const [exporting, setExporting] = useState(false);
+  const [exportedUrl, setExportedUrl] = useState<string | null>(null);
 
   async function exportToSheet() {
     setExporting(true);
+    setExportedUrl(null);
     try {
       const { url } = await api.exportRecordingsToSheet({
         ...(campaignId ? { campaign_id: campaignId } : {}),
@@ -75,6 +77,7 @@ export default function Recordings() {
         ...(dateFrom ? { date_from: dateFrom } : {}),
         ...(dateTo ? { date_to: dateTo } : {}),
       });
+      setExportedUrl(url);
       window.open(url, "_blank", "noopener,noreferrer");
     } catch (e) {
       setMutationError(e instanceof Error ? e.message : "Could not create the Google Sheet");
@@ -165,6 +168,9 @@ export default function Recordings() {
       </div>
 
       {mutationError && <ErrorNote message={mutationError} />}
+      {exportedUrl && (
+        <SuccessNote message="Sheet has been exported." url={exportedUrl} linkLabel="Open sheet" />
+      )}
 
       <Card className="overflow-hidden">
         {!rows ? (
