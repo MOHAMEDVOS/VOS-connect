@@ -77,13 +77,28 @@ def _dialogue(body: dict) -> str:
 
 
 def _words(body: dict) -> list[dict]:
-    """Each spoken word with its time in seconds, in spoken order."""
-    def word(w: dict, speaker: str | None) -> dict:
+    """Each spoken word with its time in seconds, in spoken order. A malformed entry is
+    skipped, never raised: a bad word must not cost the paid transcript."""
+    def is_time(t) -> bool:
+        return isinstance(t, (int, float)) and not isinstance(t, bool)
+
+    def word(w, speaker: str | None) -> dict | None:
+        if not isinstance(w, dict) or not isinstance(w.get("text"), str):
+            return None
+        if not (is_time(w.get("start")) and is_time(w.get("end"))):
+            return None
         return {"word": w["text"], "start": round(w["start"] / 1000, 3),
                 "end": round(w["end"] / 1000, 3), "speaker": w.get("speaker") or speaker}
-    if body.get("utterances"):
-        return [word(w, u.get("speaker")) for u in body["utterances"] for w in u.get("words", [])]
-    return [word(w, None) for w in body.get("words") or []]
+
+    def items(value) -> list:
+        return value if isinstance(value, list) else []
+
+    if items(body.get("utterances")):
+        pairs = [(w, u.get("speaker")) for u in items(body["utterances"]) if isinstance(u, dict)
+                 for w in items(u.get("words"))]
+    else:
+        pairs = [(w, None) for w in items(body.get("words"))]
+    return [w for w in (word(x, sp) for x, sp in pairs) if w is not None]
 
 
 async def _assemblyai_transcribe(audio: bytes) -> tuple[str, list[dict]]:

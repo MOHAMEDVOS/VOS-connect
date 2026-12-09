@@ -1108,6 +1108,57 @@ check("no utterances: the top-level words are used",
       == [{"word": "yo", "start": 1.234, "end": 1.5, "speaker": None}])
 check("an empty body gives no words", transcription._words({}) == [])
 
+print("\nP5c. Malformed AssemblyAI words never raise; the good ones are kept")
+GOOD = {"text": "ok", "start": 0, "end": 500, "speaker": "A"}
+def _safe(body):
+    try:
+        return transcription._words(body)
+    except Exception as exc:
+        return f"RAISED {type(exc).__name__}"
+check("an utterance with words null gives no words and no error",
+      _safe({"utterances": [{"speaker": "A", "words": None}]}) == [], _safe({"utterances": [{"speaker": "A", "words": None}]}))
+check("a word missing end is skipped, the others are kept",
+      _safe({"utterances": [{"speaker": "A", "words": [{"text": "bad", "start": 0}, GOOD]}]})
+      == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}])
+check("a word whose start is a string is skipped",
+      _safe({"utterances": [{"speaker": "A", "words": [{"text": "bad", "start": "0", "end": 5}, GOOD]}]})
+      == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}])
+check("a word entry that is None is skipped",
+      _safe({"utterances": [{"speaker": "A", "words": [None, GOOD]}]})
+      == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}])
+check("a boolean start does not count as a number",
+      _safe({"utterances": [{"speaker": "A", "words": [{"text": "bad", "start": True, "end": 5}, GOOD]}]})
+      == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}])
+check("a word without text is skipped",
+      _safe({"utterances": [{"speaker": "A", "words": [{"start": 0, "end": 5}, GOOD]}]})
+      == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}])
+check("empty utterances and null top-level words give no words, no error",
+      _safe({"utterances": [], "words": None}) == [], _safe({"utterances": [], "words": None}))
+
+# End to end: a completed body with one malformed word keeps the text and the good word.
+_bad_body = {"status": "completed", "text": "ok",
+             "utterances": [{"speaker": "A", "text": "ok", "words": [{"text": "bad", "start": 0}, GOOD, None]}]}
+_polls2 = {"n": 0}
+def _handler2(request):
+    url = str(request.url)
+    if url.endswith("/v2/upload"):
+        return httpx.Response(200, json={"upload_url": "https://cdn.assemblyai.example/u/2"})
+    if url.endswith("/v2/transcript") and request.method == "POST":
+        return httpx.Response(200, json={"id": "tr_2", "status": "queued"})
+    if url.endswith("/v2/transcript/tr_2") and request.method == "GET":
+        _polls2["n"] += 1
+        return httpx.Response(200, json=_bad_body)
+    if url.endswith("/v2/transcript/tr_2") and request.method == "DELETE":
+        return httpx.Response(200, json={})
+    return httpx.Response(500)
+transcription.httpx.AsyncClient = lambda **kw: _RealClient(transport=httpx.MockTransport(_handler2), **kw)
+cfg.assemblyai_api_key = "aai-test"
+text2, words2 = asyncio.run(transcription._assemblyai_transcribe(b"AUDIO-BYTES"))
+check("a malformed word does not lose the paid transcript", text2 == "Speaker A: ok", text2)
+check("and only the good word is kept", words2 == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}], words2)
+transcription.httpx.AsyncClient = _RealClient
+cfg.assemblyai_api_key = ""
+
 print("\nP6. Status names: Interested / Not interested")
 r = client.post("/api/lead-statuses", headers=hdr, json={"name": "Interested", "color": "#2563eb"})
 check("'Interested' is a reserved built-in name", r.status_code == 400, r.json())
