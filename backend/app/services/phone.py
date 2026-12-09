@@ -25,3 +25,16 @@ def to_e164(raw: str | None) -> str | None:
     if len(digits) == 11 and digits.startswith("1"):
         return f"+{digits}"
     return f"+{digits}"
+
+
+def phone_search_clause(q: str | None, args: list, column: str) -> str | None:
+    """SQL for "phone contains these digits", or None when q has no digits.
+
+    Formatting is ignored: "(555) 888-12" and "+1 555 888 12" both reduce to
+    digits and match inside the stored E.164 number. `args` gets the parameter.
+    """
+    digits = _DIGITS.sub("", q or "")
+    if not digits:
+        return None
+    args.append(f"%{digits}%")
+    return f"{column} LIKE ${len(args)}"

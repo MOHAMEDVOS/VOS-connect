@@ -64,6 +64,10 @@ class LeadStatusUpdate(BaseModel):
     note: str | None = None
 
 
+class NoteCreate(BaseModel):
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
 class PurchaseNumberRequest(BaseModel):
     campaign_id: UUID
     phone_e164: E164

@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from app.db import tenant_tx
 from app.models.schemas import BulkDeleteRequest
 from app.services import twilio_client
+from app.services.phone import phone_search_clause
 from app.services.auth_dep import CurrentUser, current_user, require_admin
 from app.services.google_sheets import Column, create_formatted_sheet
 from app.services.responses import deleted_and_skipped, ok
@@ -42,6 +43,7 @@ async def list_recordings(
     kind: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    q: str | None = None,
     limit: int = Query(default=100, le=500, ge=1),
     offset: int = Query(default=0, ge=0),
 ):
@@ -62,6 +64,8 @@ async def list_recordings(
     if date_to:
         args.append(date_to)
         where.append(f"c.occurred_at < ${len(args)}::date + interval '1 day'")
+    if search := phone_search_clause(q, args, "l.phone_e164"):
+        where.append(search)
     clause = f"WHERE {' AND '.join(where)}" if where else ""
 
     args.extend([limit, offset])
@@ -101,6 +105,7 @@ async def export_recordings(
     kind: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    q: str | None = None,
 ):
     args: list = []
     where = []
@@ -119,6 +124,8 @@ async def export_recordings(
     if date_to:
         args.append(date_to)
         where.append(f"c.occurred_at < ${len(args)}::date + interval '1 day'")
+    if search := phone_search_clause(q, args, "l.phone_e164"):
+        where.append(search)
     clause = f"WHERE {' AND '.join(where)}" if where else ""
 
     async with tenant_tx(user.tenant_id) as conn:

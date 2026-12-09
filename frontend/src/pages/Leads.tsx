@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api, type LeadStatus } from "../api";
 import { useBulkDelete } from "../hooks/useBulkDelete";
 import { useConfirm } from "../hooks/useConfirm";
+import { useDebounced } from "../hooks/useDebounced";
 import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
@@ -19,14 +20,17 @@ export default function Leads() {
   const needsAttention = params.get("needs_attention") === "true";
 
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const q = useDebounced(search.trim());
 
   const { data: rows, error: loadError, reload: load, setData } = useLoad(
     () => api.leads({
       ...(status ? { status } : {}),
       ...(campaignId ? { campaign_id: campaignId } : {}),
       ...(needsAttention ? { needs_attention: true } : {}),
+      ...(q ? { q } : {}),
     }),
-    [status, campaignId, needsAttention]
+    [status, campaignId, needsAttention, q]
   );
   const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
   const options = statusOptions(customStatuses ?? []);
@@ -58,6 +62,7 @@ export default function Leads() {
         ...(status ? { status } : {}),
         ...(campaignId ? { campaign_id: campaignId } : {}),
         ...(needsAttention ? { needs_attention: true } : {}),
+        ...(q ? { q } : {}),
       });
       setExportedUrl(url);
       window.open(url, "_blank", "noopener,noreferrer");
@@ -122,6 +127,14 @@ export default function Leads() {
         </div>
 
         <div className="flex items-center gap-3">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search phone number"
+            aria-label="Search by phone number"
+            className="w-48 rounded-lg border border-b-subtle bg-surface-card px-3 py-1.5 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]"
+          />
           <button
             onClick={exportToSheet}
             disabled={exporting}

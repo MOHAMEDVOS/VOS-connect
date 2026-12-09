@@ -653,6 +653,58 @@ b = client.get(f"/api/stats/busiest?{q}", headers=hdrb).json()["data"]
 check("Client B sees no contacts in A's busiest times",
       sum(h["contacts"] for h in b["hours"]) == 0 and sum(w["contacts"] for w in b["weekdays"]) == 0, b)
 
+print("\nP4. Lead notes")
+note_lead = LEAD_D1   # Client A's lead from the P1 fixtures
+r = client.post(f"/api/leads/{note_lead}/notes", headers=hdr, json={"body": "  Call back after 5pm  "})
+check("a note can be added", r.status_code == 201 and r.json()["data"]["body"] == "Call back after 5pm", r.json())
+note_id = r.json()["data"]["id"]
+check("it records who wrote it", r.json()["data"]["author"] == "a@example.com", r.json())
+r = client.post(f"/api/leads/{note_lead}/notes", headers=hdr, json={"body": "   "})
+check("a blank note is rejected", r.status_code == 422, r.status_code)
+r = client.post(f"/api/leads/{note_lead}/notes", headers=hdr, json={"body": "x" * 2001})
+check("an oversized note is rejected", r.status_code == 422, r.status_code)
+r = client.get(f"/api/leads/{note_lead}/notes", headers=hdr)
+check("notes list newest first with author and time",
+      len(r.json()["data"]) == 1 and r.json()["data"][0]["created_at"] and r.json()["data"][0]["author"], r.json())
+
+r = client.get(f"/api/leads/{note_lead}/notes", headers=hdrb)
+check("Client B sees none of A's notes", r.status_code == 200 and r.json()["data"] == [], r.json())
+r = client.post(f"/api/leads/{note_lead}/notes", headers=hdrb, json={"body": "sneaky"})
+check("Client B cannot add a note to A's lead", r.status_code == 404, r.status_code)
+check("and nothing was written", psql_value("SELECT count(*) FROM lead_notes") == "1")
+r = client.delete(f"/api/leads/{note_lead}/notes/{note_id}", headers=hdrb)
+check("Client B cannot delete A's note", r.status_code == 404, r.status_code)
+check("A's note survives", psql_value("SELECT count(*) FROM lead_notes") == "1")
+
+r = client.delete(f"/api/leads/{note_lead}/notes/{note_id}", headers=hdr_member)
+check("a different member cannot delete someone else's note", r.status_code == 403, r.status_code)
+r = client.post(f"/api/leads/{note_lead}/notes", headers=hdr_member, json={"body": "member note"})
+member_note = r.json()["data"]["id"]
+r = client.delete(f"/api/leads/{note_lead}/notes/{member_note}", headers=hdr_member)
+check("a member can delete their own note", r.status_code == 200, r.status_code)
+r = client.delete(f"/api/leads/{note_lead}/notes/{note_id}", headers=hdr)
+check("the author can delete theirs", r.status_code == 200 and psql_value("SELECT count(*) FROM lead_notes") == "0", r.json())
+r = client.delete(f"/api/leads/{note_lead}/notes/{note_id}", headers=hdr)
+check("deleting twice is a 404", r.status_code == 404, r.status_code)
+check("no token, no notes", client.get(f"/api/leads/{note_lead}/notes").status_code == 401)
+
+print("\nP4. Phone search")
+# Phones from earlier fixtures: +15550001001 (D1), +15550001002 (D2), +15550002001 (E1), +15550003001 (F1)
+def lead_phones(qs, h=hdr):
+    return sorted(x["phone_e164"] for x in client.get(f"/api/leads?{qs}", headers=h).json()["data"])
+check("partial digits match", lead_phones("q=0001001") == ["+15550001001"], lead_phones("q=0001001"))
+check("formatting is ignored", lead_phones("q=(555)%20000-1002") == ["+15550001002"], lead_phones("q=(555)%20000-1002"))
+check("a +1 prefix works", lead_phones("q=%2B1%20555%20000%202001") == ["+15550002001"], lead_phones("q=%2B1%20555%20000%202001"))
+check("several matches come back together", len(lead_phones("q=555000")) >= 4, lead_phones("q=555000"))
+check("no match is an empty list, not an error", lead_phones("q=999999999") == [])
+check("input with no digits is ignored, not a match-nothing",
+      len(lead_phones("q=abc")) == len(lead_phones("")), lead_phones("q=abc"))
+check("search composes with campaign_id", lead_phones(f"q=555000&campaign_id={CAMP_E}") == ["+15550002001"])
+check("Client B searching A's number finds nothing", lead_phones("q=0001001", hdrb) == [])
+rec = client.get("/api/recordings?q=0001001", headers=hdr).json()["data"]
+check("Call History searches by phone too", len(rec) == 2 and all(x["phone_e164"] == "+15550001001" for x in rec), rec)
+check("Call History search is tenant-scoped", client.get("/api/recordings?q=0001001", headers=hdrb).json()["data"] == [])
+
 print("\n24. Google Sheets export for leads and call history")
 import re
 

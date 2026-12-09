@@ -91,12 +91,17 @@ export const api = {
     request<Campaign>("/campaigns", { method: "POST", body: JSON.stringify(body) }),
   updateCampaign: (id: string, body: Partial<NewCampaign>) =>
     request<Campaign>(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  leads: (params: { campaign_id?: string; status?: string; needs_attention?: boolean } = {}) =>
+  leads: (params: { campaign_id?: string; status?: string; needs_attention?: boolean; q?: string } = {}) =>
     request<Lead[]>(`/leads${toQuery({
       ...params,
       needs_attention: params.needs_attention === undefined ? undefined : String(params.needs_attention),
     })}`),
   lead: (id: string) => request<LeadDetail>(`/leads/${id}`),
+  leadNotes: (id: string) => request<LeadNote[]>(`/leads/${id}/notes`),
+  addNote: (id: string, body: string) =>
+    request<LeadNote>(`/leads/${id}/notes`, { method: "POST", body: JSON.stringify({ body }) }),
+  deleteNote: (leadId: string, noteId: string) =>
+    request<{ id: string }>(`/leads/${leadId}/notes/${noteId}`, { method: "DELETE" }),
 
   numbers: () => request<TrackingNumber[]>("/numbers"),
   availableNumbers: (params: { area_code?: string; contains?: string }) =>
@@ -116,7 +121,7 @@ export const api = {
 
   recordings: (params: {
     campaign_id?: string; status?: string; kind?: string;
-    date_from?: string; date_to?: string;
+    date_from?: string; date_to?: string; q?: string;
   } = {}) => request<Recording[]>(`/recordings${toQuery(params)}`),
 
   integrations: () => request<Integrations>("/integrations"),
@@ -146,13 +151,13 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status, note: note || null }),
     }),
-  exportLeadsToSheet: (params: { campaign_id?: string; status?: string; needs_attention?: boolean } = {}) =>
+  exportLeadsToSheet: (params: { campaign_id?: string; status?: string; needs_attention?: boolean; q?: string } = {}) =>
     request<{ url: string }>(`/leads/export${toQuery({
       ...params,
       needs_attention: params.needs_attention === undefined ? undefined : String(params.needs_attention),
     })}`),
   exportRecordingsToSheet: (params: {
-    campaign_id?: string; status?: string; kind?: string; date_from?: string; date_to?: string;
+    campaign_id?: string; status?: string; kind?: string; date_from?: string; date_to?: string; q?: string;
   } = {}) => request<{ url: string }>(`/recordings/export${toQuery(params)}`),
   leadStatuses: () => request<CustomStatus[]>("/lead-statuses"),
   createLeadStatus: (name: string, color: string) =>
@@ -345,6 +350,14 @@ export interface Lead {
   call_count: number;
   sms_count: number;
   needs_attention: boolean;
+}
+
+export interface LeadNote {
+  id: string;
+  body: string;
+  created_at: string;
+  author_id: string | null;
+  author: string | null;
 }
 
 export interface Contact {

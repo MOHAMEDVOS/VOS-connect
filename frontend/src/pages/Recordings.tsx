@@ -4,6 +4,7 @@ import { api, type CampaignStat, type LeadStatus } from "../api";
 import AudioPlayer from "../components/AudioPlayer";
 import { useBulkDelete } from "../hooks/useBulkDelete";
 import { useConfirm } from "../hooks/useConfirm";
+import { useDebounced } from "../hooks/useDebounced";
 import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
@@ -22,6 +23,8 @@ export default function Recordings() {
   const [kind, setKind] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [search, setSearch] = useState("");
+  const q = useDebounced(search.trim());
   const [mutationError, setMutationError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -36,8 +39,9 @@ export default function Recordings() {
       ...(kind ? { kind } : {}),
       ...(dateFrom ? { date_from: dateFrom } : {}),
       ...(dateTo ? { date_to: dateTo } : {}),
+      ...(q ? { q } : {}),
     }),
-    [campaignId, status, kind, dateFrom, dateTo]
+    [campaignId, status, kind, dateFrom, dateTo, q]
   );
   const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
   const options = statusOptions(customStatuses ?? []);
@@ -76,6 +80,7 @@ export default function Recordings() {
         ...(kind ? { kind } : {}),
         ...(dateFrom ? { date_from: dateFrom } : {}),
         ...(dateTo ? { date_to: dateTo } : {}),
+        ...(q ? { q } : {}),
       });
       setExportedUrl(url);
       window.open(url, "_blank", "noopener,noreferrer");
@@ -138,6 +143,14 @@ export default function Recordings() {
             onChange={(e) => setDateTo(e.target.value)}
             aria-label="To date"
             className={SELECT}
+          />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search phone number"
+            aria-label="Search by phone number"
+            className={`${SELECT} w-48`}
           />
         </div>
 

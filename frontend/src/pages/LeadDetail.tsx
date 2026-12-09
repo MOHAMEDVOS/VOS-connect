@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { type FormEvent, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { type LeadStatus, api } from "../api";
 import { useLoad } from "../hooks/useLoad";
 import AudioPlayer from "../components/AudioPlayer";
+import { useConfirm } from "../hooks/useConfirm";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { statusOptions } from "../components/ui/StatusPicker";
 import {
   Card, ErrorNote, Spinner, StatusBadge, fmtDuration, fmtPhone, fmtWhen,
@@ -16,6 +18,35 @@ export default function LeadDetail() {
   const { data: lead, error: loadError, setData } = useLoad(() => api.lead(id!), [id]);
   const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
   const options = statusOptions(customStatuses ?? []);
+  const { data: notes, setData: setNotes } = useLoad(() => api.leadNotes(id!), [id]);
+  const [noteText, setNoteText] = useState("");
+  const { confirm, dialogProps } = useConfirm();
+
+  async function addNote(e: FormEvent) {
+    e.preventDefault();
+    if (!id || !noteText.trim()) return;
+    setSaving(true);
+    setMutationError(null);
+    try {
+      const note = await api.addNote(id, noteText);
+      setNotes((prev) => [note, ...(prev ?? [])]);
+      setNoteText("");
+    } catch (err) {
+      setMutationError(err instanceof Error ? err.message : "Could not save the note");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeNote(noteId: string) {
+    if (!id || !(await confirm("Delete this note? This cannot be undone."))) return;
+    try {
+      await api.deleteNote(id, noteId);
+      setNotes((prev) => prev?.filter((n) => n.id !== noteId) ?? prev);
+    } catch (err) {
+      setMutationError(err instanceof Error ? err.message : "Could not delete the note");
+    }
+  }
 
   async function setStatus(status: LeadStatus) {
     if (!id || !lead || status === lead.status) return;
@@ -115,6 +146,43 @@ export default function LeadDetail() {
           </ul>
         </Card>
 
+        <div className="flex flex-col gap-6">
+        <Card className="p-5">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">Notes</h2>
+          <form onSubmit={addNote} className="mt-3 flex flex-col gap-2">
+            <textarea
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              maxLength={2000}
+              rows={3}
+              placeholder="Add a note for your team"
+              aria-label="New note"
+              className="w-full resize-y rounded-lg border border-b-subtle bg-surface-card px-3 py-2 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]"
+            />
+            <button
+              type="submit"
+              disabled={saving || !noteText.trim()}
+              className="self-end rounded-md bg-accent px-4 py-1.5 text-[13px] font-medium text-[var(--t-on-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+            >
+              Add note
+            </button>
+          </form>
+          <ul className="mt-4 flex flex-col gap-3 text-sm">
+            {notes?.length === 0 && <li className="text-t-muted">No notes yet.</li>}
+            {notes?.map((n) => (
+              <li key={n.id} className="border-l-2 border-b-subtle pl-3">
+                <p className="whitespace-pre-wrap text-t-primary">{n.body}</p>
+                <div className="mt-1 flex items-center gap-2 text-xs text-t-muted">
+                  <span>{n.author ?? "Deleted user"} · {fmtWhen(n.created_at)}</span>
+                  <button onClick={() => removeNote(n.id)} className="hover:text-t-primary hover:underline">
+                    Delete
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+
         <Card className="p-5">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
             Status history
@@ -139,7 +207,9 @@ export default function LeadDetail() {
             ))}
           </ul>
         </Card>
+        </div>
       </div>
+      <ConfirmDialog {...dialogProps} />
     </div>
   );
 }

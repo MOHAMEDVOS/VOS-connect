@@ -5,8 +5,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.db import tenant_tx
-from app.models.schemas import BUILTIN_STATUSES, BulkDeleteRequest, LeadStatusUpdate
+from app.models.schemas import BUILTIN_STATUSES, BulkDeleteRequest, LeadStatusUpdate, NoteCreate
 from app.routers.recordings import audio_url
+from app.services.phone import phone_search_clause
 from app.services.auth_dep import CurrentUser, current_user, require_admin
 from app.services.google_sheets import Column, create_formatted_sheet
 from app.services.responses import deleted_and_skipped, ok
@@ -22,12 +23,19 @@ NEEDS_ATTENTION_SQL = (
 )
 
 
+_NOTES_SQL = """
+    SELECT n.id, n.body, n.created_at, n.author_id, u.email::text AS author
+    FROM lead_notes n LEFT JOIN users u ON u.id = n.author_id
+"""
+
+
 @router.get("")
 async def list_leads(
     user: CurrentUser = Depends(current_user),
     campaign_id: UUID | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
     needs_attention: bool | None = None,
+    q: str | None = None,
     limit: int = Query(default=100, le=500, ge=1),
     offset: int = Query(default=0, ge=0),
 ):
@@ -41,6 +49,8 @@ async def list_leads(
     if needs_attention is not None:
         args.append(needs_attention)
         where.append(f"({NEEDS_ATTENTION_SQL}) = ${len(args)}")
+    if search := phone_search_clause(q, args, "l.phone_e164"):
+        where.append(search)
     clause = f"WHERE {' AND '.join(where)}" if where else ""
 
     args.extend([limit, offset])
@@ -76,6 +86,7 @@ async def export_leads(
     campaign_id: UUID | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
     needs_attention: bool | None = None,
+    q: str | None = None,
 ):
     where, args = [], []
     if campaign_id:
@@ -87,6 +98,8 @@ async def export_leads(
     if needs_attention is not None:
         args.append(needs_attention)
         where.append(f"({NEEDS_ATTENTION_SQL}) = ${len(args)}")
+    if search := phone_search_clause(q, args, "l.phone_e164"):
+        where.append(search)
     clause = f"WHERE {' AND '.join(where)}" if where else ""
 
     async with tenant_tx(user.tenant_id) as conn:
@@ -213,6 +226,43 @@ async def update_status(
             user.tenant_id, lead_id, previous, payload.status, payload.note, user.id,
         )
     return ok(dict(row))
+
+
+@router.get("/{lead_id}/notes")
+async def list_notes(lead_id: UUID, user: CurrentUser = Depends(current_user)):
+    async with tenant_tx(user.tenant_id) as conn:
+        rows = await conn.fetch(_NOTES_SQL + " WHERE n.lead_id = $1 ORDER BY n.created_at DESC", lead_id)
+    return ok([dict(r) for r in rows])
+
+
+@router.post("/{lead_id}/notes", status_code=status.HTTP_201_CREATED)
+async def add_note(lead_id: UUID, payload: NoteCreate, user: CurrentUser = Depends(current_user)):
+    async with tenant_tx(user.tenant_id) as conn:
+        # Foreign keys are not subject to row-level security, so check the lead
+        # is visible to this tenant instead of trusting the id.
+        if not await conn.fetchval("SELECT 1 FROM leads WHERE id = $1", lead_id):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead not found")
+        note_id = await conn.fetchval(
+            "INSERT INTO lead_notes (tenant_id, lead_id, author_id, body) VALUES ($1,$2,$3,$4) RETURNING id",
+            user.tenant_id, lead_id, user.id, payload.body,
+        )
+        row = await conn.fetchrow(_NOTES_SQL + " WHERE n.id = $1", note_id)
+    return ok(dict(row))
+
+
+@router.delete("/{lead_id}/notes/{note_id}")
+async def delete_note(lead_id: UUID, note_id: UUID, user: CurrentUser = Depends(current_user)):
+    """The author can remove their own note; owners and admins can remove any."""
+    async with tenant_tx(user.tenant_id) as conn:
+        note = await conn.fetchrow(
+            "SELECT author_id FROM lead_notes WHERE id = $1 AND lead_id = $2", note_id, lead_id
+        )
+        if note is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Note not found")
+        if note["author_id"] != user.id and user.role not in ("owner", "admin"):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the author or an admin can delete this note")
+        await conn.execute("DELETE FROM lead_notes WHERE id = $1", note_id)
+    return ok({"id": note_id})
 
 
 @router.post("/bulk-delete")
