@@ -23,7 +23,6 @@ SCOPES = [
 _NAVY = {"red": 0.090, "green": 0.161, "blue": 0.263}        # header / title background
 _WHITE = {"red": 1, "green": 1, "blue": 1}
 _PALE_BLUE = {"red": 0.906, "green": 0.929, "blue": 0.953}   # even data rows
-_MUTED_GRAY = {"red": 0.420, "green": 0.447, "blue": 0.478}  # subtitle text
 
 # Status / flag color pairs: (background, text). Anything not listed (a
 # tenant's own custom status) falls back to _STATUS_DEFAULT.
@@ -114,7 +113,6 @@ def create_formatted_sheet(
     sheet_id = file["id"]
 
     title_row = [name] + [""] * (n_cols - 1)
-    subtitle_row = [f"{len(rows)} records · generated {datetime.now(timezone.utc):%b %d, %Y %-I:%M %p} UTC"] + [""] * (n_cols - 1)
     header_row = [c.header for c in columns]
     data_rows = [[_cell_value(v, c.kind) for v, c in zip(row, columns)] for row in rows]
 
@@ -122,38 +120,24 @@ def create_formatted_sheet(
         spreadsheetId=sheet_id,
         range="Sheet1!A1",
         valueInputOption="RAW",
-        body={"values": [title_row, subtitle_row, header_row] + data_rows},
+        body={"values": [title_row, header_row] + data_rows},
     ).execute()
 
-    HEADER_ROW_INDEX = 2  # 0-based; rows 0-1 are the title banner
+    HEADER_ROW_INDEX = 1  # 0-based; row 0 is the title banner
     first_data_row = HEADER_ROW_INDEX + 1
 
     requests = [
         # Title banner: merged, navy background, large white bold text.
         {"mergeCells": {"range": {"sheetId": 0, "startRowIndex": 0, "endRowIndex": 1,
                                    "startColumnIndex": 0, "endColumnIndex": n_cols}, "mergeType": "MERGE_ALL"}},
-        {"mergeCells": {"range": {"sheetId": 0, "startRowIndex": 1, "endRowIndex": 2,
-                                   "startColumnIndex": 0, "endColumnIndex": n_cols}, "mergeType": "MERGE_ALL"}},
-        {"repeatCell": {
-            "range": {"sheetId": 0, "startRowIndex": 0, "endRowIndex": 2, "startColumnIndex": 0, "endColumnIndex": n_cols},
-            "cell": {"userEnteredFormat": {"backgroundColor": _NAVY}},
-            "fields": "userEnteredFormat.backgroundColor",
-        }},
         {"repeatCell": {
             "range": {"sheetId": 0, "startRowIndex": 0, "endRowIndex": 1, "startColumnIndex": 0, "endColumnIndex": n_cols},
             "cell": {"userEnteredFormat": {
+                "backgroundColor": _NAVY,
                 "textFormat": {"foregroundColor": _WHITE, "bold": True, "fontSize": 14},
                 "verticalAlignment": "MIDDLE",
             }},
-            "fields": "userEnteredFormat(textFormat,verticalAlignment)",
-        }},
-        {"repeatCell": {
-            "range": {"sheetId": 0, "startRowIndex": 1, "endRowIndex": 2, "startColumnIndex": 0, "endColumnIndex": n_cols},
-            "cell": {"userEnteredFormat": {
-                "textFormat": {"foregroundColor": _MUTED_GRAY, "fontSize": 9},
-                "verticalAlignment": "MIDDLE",
-            }},
-            "fields": "userEnteredFormat(textFormat,verticalAlignment)",
+            "fields": "userEnteredFormat(backgroundColor,textFormat,verticalAlignment)",
         }},
         {"updateDimensionProperties": {
             "range": {"sheetId": 0, "dimension": "ROWS", "startIndex": 0, "endIndex": 1},
@@ -189,8 +173,11 @@ def create_formatted_sheet(
                 requests.append({"repeatCell": {
                     "range": {"sheetId": 0, "startRowIndex": first_data_row, "endRowIndex": last_row,
                               "startColumnIndex": col_i, "endColumnIndex": col_i + 1},
-                    "cell": {"userEnteredFormat": {"numberFormat": {"type": "DATE_TIME", "pattern": "mmm d, yyyy h:mm am/pm"}}},
-                    "fields": "userEnteredFormat.numberFormat",
+                    "cell": {"userEnteredFormat": {
+                        "numberFormat": {"type": "DATE_TIME", "pattern": "mmm d, yyyy h:mm am/pm"},
+                        "horizontalAlignment": "CENTER",
+                    }},
+                    "fields": "userEnteredFormat(numberFormat,horizontalAlignment)",
                 }})
             elif col.kind in ("status", "flag", "flag_ok"):
                 # shortcut: one repeatCell per colored cell -- fine up to a few

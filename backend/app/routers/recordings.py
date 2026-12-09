@@ -6,7 +6,7 @@ app instead of shipping those credentials to the browser.
 
 import asyncio
 import logging
-from datetime import date, datetime, timezone
+from datetime import date
 from uuid import UUID
 
 import httpx
@@ -137,15 +137,15 @@ async def export_recordings(
         )
 
     columns = [
-        Column("E-mailing Audit", "datetime"), Column("Campaign", "text"),
+        Column("When", "datetime"), Column("Homeowner", "phone"), Column("Campaign", "text"),
         Column("Type", "text"), Column("Duration", "text"), Column("Answered", "flag_ok"), Column("Status", "status"),
     ]
     data_rows = [
-        [r["occurred_at"], r["campaign_name"], r["kind"].upper(),
+        [r["occurred_at"], r["phone_e164"], r["campaign_name"], r["kind"].upper(),
          _fmt_duration(r["duration_seconds"]), r["was_answered"], r["lead_status"]]
         for r in rows
     ]
-    name = f"VOS Connect Call History — {datetime.now(timezone.utc):%Y-%m-%d %H:%M}"
+    name = "E-mail Audit"
     url = await asyncio.to_thread(create_formatted_sheet, name, columns, data_rows, user.email)
     return ok({"url": url})
 
