@@ -137,11 +137,11 @@ async def export_recordings(
         )
 
     columns = [
-        Column("When", "datetime"), Column("Homeowner", "phone"), Column("Campaign", "text"),
+        Column("E-mailing Audit", "datetime"), Column("Campaign", "text"),
         Column("Type", "text"), Column("Duration", "text"), Column("Answered", "flag_ok"), Column("Status", "status"),
     ]
     data_rows = [
-        [r["occurred_at"], r["phone_e164"], r["campaign_name"], r["kind"].upper(),
+        [r["occurred_at"], r["campaign_name"], r["kind"].upper(),
          _fmt_duration(r["duration_seconds"]), r["was_answered"], r["lead_status"]]
         for r in rows
     ]
