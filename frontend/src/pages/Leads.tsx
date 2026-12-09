@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, type Lead, type LeadStatus } from "../api";
+import { api, type LeadStatus } from "../api";
+import { useBulkDelete } from "../hooks/useBulkDelete";
+import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
 import { Checkbox } from "../components/ui/Checkbox";
+import LabelChips from "../components/ui/LabelChips";
+import StatusPicker from "../components/ui/StatusPicker";
 import {
-  Card, Empty, ErrorNote, Spinner, StatusBadge, Td, Th, fmtPhone, fmtWhen,
+  Card, Empty, ErrorNote, Spinner, Td, Th, fmtPhone, fmtWhen,
 } from "../components/ui";
 
 const FILTERS: Array<{ key: string; label: string }> = [
@@ -20,46 +24,47 @@ export default function Leads() {
   const status = params.get("status") ?? "";
   const campaignId = params.get("campaign_id") ?? undefined;
 
-  const [rows, setRows] = useState<Lead[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [mutationError, setMutationError] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    setRows(null);
-    api
-      .leads({ ...(status ? { status } : {}), ...(campaignId ? { campaign_id: campaignId } : {}) })
-      .then(setRows)
-      .catch((e) => setError(e.message));
-  }, [status, campaignId]);
+  const { data: rows, error: loadError, reload: load, setData } = useLoad(
+    () => api.leads({ ...(status ? { status } : {}), ...(campaignId ? { campaign_id: campaignId } : {}) }),
+    [status, campaignId]
+  );
+  const { data: allLabels } = useLoad(() => api.labels(), []);
 
-  useEffect(load, [load]);
-
-  const ids = (rows ?? []).map((l) => l.id);
+  const ids = useMemo(() => (rows ?? []).map((l) => l.id), [rows]);
   const { selected, toggle, toggleAll, clear, allSelected, someSelected } = useSelection(ids);
 
-  async function deleteSelected() {
-    const targets = [...selected];
-    if (
-      !confirm(
-        `Delete ${targets.length} lead${targets.length === 1 ? "" : "s"}? ` +
-          `This permanently removes their call and text history. This cannot be undone.`
-      )
-    )
-      return;
-    setDeleting(true);
-    setError(null);
-    try {
-      await api.bulkDeleteLeads(targets);
+  const { deleting, execute: deleteSelected } = useBulkDelete(
+    api.bulkDeleteLeads,
+    (n) => `Delete ${n} lead${n === 1 ? "" : "s"}? This permanently removes their call and text history. This cannot be undone.`,
+    setMutationError,
+    () => {
       clear();
       load();
+    }
+  );
+
+  async function changeStatus(leadId: string, newStatus: LeadStatus) {
+    try {
+      await api.setLeadStatus(leadId, newStatus);
+      setData((prev) => prev?.map((r) => (r.id === leadId ? { ...r, status: newStatus } : r)) ?? prev);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not delete leads");
-    } finally {
-      setDeleting(false);
+      setMutationError(e instanceof Error ? e.message : "Could not update status");
     }
   }
 
-  if (error) return <div><ErrorNote message={error} /></div>;
+  async function changeLabels(leadId: string, labelIds: string[]) {
+    try {
+      await api.setLeadLabels(leadId, labelIds);
+      const next = (allLabels ?? []).filter((l) => labelIds.includes(l.id));
+      setData((prev) => prev?.map((r) => (r.id === leadId ? { ...r, labels: next } : r)) ?? prev);
+    } catch (e) {
+      setMutationError(e instanceof Error ? e.message : "Could not update labels");
+    }
+  }
+
+  if (loadError) return <div><ErrorNote message={loadError} /></div>;
 
   return (
     <div className="flex flex-col gap-8">
@@ -92,11 +97,13 @@ export default function Leads() {
         <BulkActionBar
           count={selected.size}
           onClear={clear}
-          onDelete={deleteSelected}
+          onDelete={() => deleteSelected([...selected])}
           deleting={deleting}
           noun="lead"
         />
       </div>
+
+      {mutationError && <ErrorNote message={mutationError} />}
 
       <Card className="overflow-hidden">
         {!rows ? (
@@ -125,6 +132,7 @@ export default function Leads() {
                   <Th>First contact</Th>
                   <Th>Last contact</Th>
                   <Th>Status</Th>
+                  <Th>Labels</Th>
                 </tr>
               </thead>
               <tbody>
@@ -159,7 +167,16 @@ export default function Leads() {
                     </Td>
                     <Td className="text-t-muted">{fmtWhen(l.first_contact_at)}</Td>
                     <Td className="text-t-muted">{fmtWhen(l.last_contact_at)}</Td>
-                    <Td><StatusBadge status={l.status as LeadStatus} /></Td>
+                    <Td onClick={(e) => e.stopPropagation()}>
+                      <StatusPicker value={l.status} onChange={(s) => changeStatus(l.id, s)} />
+                    </Td>
+                    <Td onClick={(e) => e.stopPropagation()}>
+                      <LabelChips
+                        leadLabels={l.labels}
+                        allLabels={allLabels ?? []}
+                        onChange={(ids) => changeLabels(l.id, ids)}
+                      />
+                    </Td>
                   </tr>
                 ))}
               </tbody>
