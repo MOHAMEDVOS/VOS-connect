@@ -1077,8 +1077,8 @@ check("AssemblyAI's copy of the transcript is deleted afterwards", seen[-1][0] =
 seen.clear()
 out = asyncio.run(transcription.summarize("Speaker A: hi"))
 body = _json.loads(seen[0][3])
-check("Groq gets bearer auth, JSON mode and the 70B model",
-      seen[0][2] == "Bearer groq-test" and body["response_format"] == {"type": "json_object"} and body["model"] == "llama-3.3-70b-versatile", body)
+check("Groq gets bearer auth, JSON mode and the free-tier model",
+      seen[0][2] == "Bearer groq-test" and body["response_format"] == {"type": "json_object"} and body["model"] == "openai/gpt-oss-120b", body)
 check("the summary and intent come back parsed", out == ("S.", "wrong_number"), out)
 transcription.httpx.AsyncClient = _RealClient
 cfg.assemblyai_api_key = cfg.groq_api_key = ""
