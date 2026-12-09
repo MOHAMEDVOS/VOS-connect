@@ -139,18 +139,19 @@ async def attach_recording(
     provider_event_id: str,
     recording_url: str,
     duration_seconds: int | None = None,
-) -> bool:
+) -> tuple[UUID, UUID] | None:
     """Attach a recording to a call on record, by provider event id -- recording
-    callbacks carry no To/From to resolve a tenant from."""
+    callbacks carry no To/From to resolve a tenant from. Returns (contact_id, tenant_id)."""
     async with unscoped_tx() as conn:
-        updated = await conn.fetchval(
-            "SELECT attach_call_recording($1, $2, $3, $4)",
+        row = await conn.fetchrow(
+            "SELECT contact_id, tenant_id FROM attach_call_recording($1, $2, $3, $4)",
             provider, provider_event_id, recording_url, duration_seconds,
         )
-    if updated is None:
+    if row is None:
         # Recording arrived before the call row, or for a call we never logged.
         log.warning("recording for unknown %s call %s", provider, provider_event_id)
-    return updated is not None
+        return None
+    return row["contact_id"], row["tenant_id"]
 
 
 async def whisper_for_number(number_id: str) -> str | None:

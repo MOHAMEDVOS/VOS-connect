@@ -124,6 +124,15 @@ check("duration recorded", "142" in out.stdout, out.stdout)
 check("answered flag set", " t " in out.stdout, out.stdout)
 check("recording URL attached", "RE123" in out.stdout, out.stdout)
 
+contact_id = psql_value("SELECT id FROM contacts WHERE provider_event_id='CA_test_001'")
+owner = psql_value("SELECT contact_id || '|' || tenant_id FROM "
+                   "attach_call_recording('twilio','CA_test_001','https://api.twilio.com/rec/RE123',142)")
+check("the recording callback returns the owning account",
+      owner == f"{contact_id}|{TENANT_A}", owner)
+unknown = psql_value("SELECT contact_id || '|' || tenant_id FROM "
+                     "attach_call_recording('twilio','CA_never_seen','https://api.twilio.com/rec/RE999',1)")
+check("an unknown call returns no account", unknown == "", unknown)
+
 print("\n5. Inbound SMS is captured")
 r = post_twilio(client, "/webhooks/twilio/sms",
                 {"To": "+15559990000", "From": "+15556667777",
