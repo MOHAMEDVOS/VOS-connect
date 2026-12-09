@@ -44,6 +44,18 @@ export default function Leads() {
     }
   );
 
+  async function exportCsv() {
+    try {
+      await api.exportLeadsCsv({
+        ...(status ? { status } : {}),
+        ...(campaignId ? { campaign_id: campaignId } : {}),
+        ...(needsAttention ? { needs_attention: true } : {}),
+      });
+    } catch (e) {
+      setMutationError(e instanceof Error ? e.message : "Could not export CSV");
+    }
+  }
+
   async function changeStatus(leadId: string, newStatus: LeadStatus) {
     try {
       await api.setLeadStatus(leadId, newStatus);
@@ -97,13 +109,21 @@ export default function Leads() {
           </button>
         </div>
 
-        <BulkActionBar
-          count={selected.size}
-          onClear={clear}
-          onDelete={() => deleteSelected([...selected])}
-          deleting={deleting}
-          noun="lead"
-        />
+        <div className="flex items-center gap-3">
+          <button
+            onClick={exportCsv}
+            className="rounded-full border border-b-subtle bg-surface-card px-3.5 py-1.5 text-sm font-medium text-t-secondary transition-colors hover:bg-[var(--hover-overlay)]"
+          >
+            Export CSV
+          </button>
+          <BulkActionBar
+            count={selected.size}
+            onClear={clear}
+            onDelete={() => deleteSelected([...selected])}
+            deleting={deleting}
+            noun="lead"
+          />
+        </div>
       </div>
 
       {mutationError && <ErrorNote message={mutationError} />}

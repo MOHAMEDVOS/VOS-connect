@@ -65,6 +65,23 @@ function toQuery(params: Record<string, string | undefined>): string {
   return q ? `?${q}` : "";
 }
 
+/** CSV export doesn't go through request<T>() -- the response is a file,
+ *  not {success, data}. */
+async function downloadCsv(path: string, filename: string) {
+  const token = getToken();
+  const res = await fetch(`/api${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) throw new ApiError(`Export failed (${res.status})`, res.status);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export const api = {
   publicConfig: () => request<PublicConfig>("/public/config"),
   loginWithGoogle: (credential: string) =>
@@ -136,6 +153,14 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status, note: note || null }),
     }),
+  exportLeadsCsv: (params: { campaign_id?: string; status?: string; needs_attention?: boolean } = {}) =>
+    downloadCsv(`/leads/export${toQuery({
+      ...params,
+      needs_attention: params.needs_attention === undefined ? undefined : String(params.needs_attention),
+    })}`, "leads.csv"),
+  exportRecordingsCsv: (params: {
+    campaign_id?: string; status?: string; kind?: string; date_from?: string; date_to?: string;
+  } = {}) => downloadCsv(`/recordings/export${toQuery(params)}`, "call-history.csv"),
   leadStatuses: () => request<CustomStatus[]>("/lead-statuses"),
   createLeadStatus: (name: string, color: string) =>
     request<CustomStatus>("/lead-statuses", { method: "POST", body: JSON.stringify({ name, color }) }),
