@@ -74,9 +74,13 @@ export const api = {
       body: JSON.stringify({ credential }),
     }),
   me: () => request<User>("/auth/me"),
-  summary: () => request<Summary>("/stats/summary"),
-  campaignStats: () => request<CampaignStat[]>("/stats/campaigns"),
-  oneCampaignStat: (id: string) => request<CampaignStat>(`/stats/campaigns/${id}`),
+  summary: (range: RangeParams = {}) => request<Summary>(`/stats/summary${toQuery(range)}`),
+  campaignStats: (range: RangeParams = {}) =>
+    request<CampaignStat[]>(`/stats/campaigns${toQuery(range)}`),
+  oneCampaignStat: (id: string, range: RangeParams = {}) =>
+    request<CampaignStat>(`/stats/campaigns/${id}${toQuery(range)}`),
+  dailyStats: (params: RangeParams & { campaign_id?: string } = {}) =>
+    request<DailyPoint[]>(`/stats/daily${toQuery(params)}`),
   campaign: (id: string) => request<Campaign>(`/campaigns/${id}`),
   createCampaign: (body: NewCampaign) =>
     request<Campaign>("/campaigns", { method: "POST", body: JSON.stringify(body) }),
@@ -179,6 +183,18 @@ export interface User {
 
 export interface PublicConfig {
   google_client_id: string;
+}
+
+/** Optional inclusive YYYY-MM-DD bounds; empty means no limit (toQuery drops empties). */
+export type RangeParams = {
+  date_from?: string;
+  date_to?: string;
+};
+
+export interface DailyPoint {
+  day: string;
+  calls: number;
+  texts: number;
 }
 
 export interface Summary {

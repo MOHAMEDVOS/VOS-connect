@@ -506,6 +506,68 @@ r = client.get("/api/leads?needs_attention=false", headers=hdr)
 check("needs_attention=false excludes the flagged lead",
       all(lead["id"] != missed_lead_id for lead in r.json()["data"]), r.json())
 
+print("\nP1. Date ranges on stats: leads by first contact, contacts by when they happened")
+# Webhook fixtures are always "now", so these rows are inserted with fixed dates.
+# L1 first got in touch in January and texted again in February -- the case a
+# naive join between leads and contacts silently loses.
+CAMP_D = "dddddddd-0000-0000-0000-00000000000d"
+LEAD_D1, LEAD_D2 = "d1111111-0000-0000-0000-000000000001", "d2222222-0000-0000-0000-000000000002"
+psql(f"""
+INSERT INTO campaigns (id,tenant_id,name,mailed_count) VALUES ('{CAMP_D}','{TENANT_A}','Range Test',100);
+INSERT INTO leads (id,tenant_id,campaign_id,phone_e164,first_contact_at,last_contact_at) VALUES
+ ('{LEAD_D1}','{TENANT_A}','{CAMP_D}','+15550001001','2026-01-10 12:00+00','2026-02-05 12:00+00'),
+ ('{LEAD_D2}','{TENANT_A}','{CAMP_D}','+15550001002','2026-02-03 12:00+00','2026-02-03 12:00+00');
+INSERT INTO contacts (tenant_id,lead_id,campaign_id,kind,direction,occurred_at,provider,provider_event_id) VALUES
+ ('{TENANT_A}','{LEAD_D1}','{CAMP_D}','call','inbound','2026-01-10 12:00+00','test','p1-c1'),
+ ('{TENANT_A}','{LEAD_D1}','{CAMP_D}','sms','inbound','2026-02-05 12:00+00','test','p1-s1'),
+ ('{TENANT_A}','{LEAD_D2}','{CAMP_D}','call','inbound','2026-02-03 12:00+00','test','p1-c2');
+""")
+
+def stat_d(qs=""):
+    rows = client.get(f"/api/stats/campaigns{qs}", headers=hdr).json()["data"]
+    return next(x for x in rows if x["id"] == CAMP_D)
+
+s = stat_d()
+check("no range = all-time: 2 leads, 2 calls, 1 text", (s["leads"], s["calls"], s["texts"]) == (2, 2, 1), s)
+check("all-time response rate is 2/100", s["response_rate"] == 0.02, s)
+s = stat_d("?date_from=2026-02-01&date_to=2026-02-28")
+check("February: 1 lead first contacted in range", s["leads"] == 1, s)
+check("February: the text from a January lead still counts", (s["calls"], s["texts"]) == (1, 1), s)
+check("February response rate is 1/100 (mailed count does not shrink)", s["response_rate"] == 0.01, s)
+s = stat_d("?date_from=2026-02-05&date_to=2026-02-05")
+check("date_to is inclusive: a single day finds that day's text", s["texts"] == 1, s)
+s = stat_d("?date_from=2026-03-01&date_to=2026-03-31")
+check("a quiet range keeps the campaign in the list with zeros", (s["leads"], s["calls"], s["texts"]) == (0, 0, 0), s)
+check("and its response rate is 0, not blank", s["response_rate"] == 0.0, s)
+r = client.get(f"/api/stats/campaigns/{CAMP_D}?date_from=2026-02-01", headers=hdr)
+check("single-campaign stats accept a range", r.status_code == 200 and r.json()["data"]["leads"] == 1, r.json())
+r = client.get("/api/stats/campaigns?date_from=2026-03-01&date_to=2026-02-01", headers=hdr)
+check("From after To is rejected", r.status_code == 422 and r.json()["success"] is False, r.json())
+
+r = client.get("/api/stats/summary?date_from=2026-02-01&date_to=2026-02-28", headers=hdr).json()["data"]
+check("summary honours the range", (r["leads"], r["calls"], r["texts"]) == (1, 1, 1), r)
+
+r = client.get(f"/api/stats/daily?campaign_id={CAMP_D}&date_from=2026-02-01&date_to=2026-02-07", headers=hdr)
+days = r.json()["data"]
+check("daily returns one row per day, empty days included", len(days) == 7, days)
+by_day = {d["day"]: d for d in days}
+check("Feb 3 has the call", by_day["2026-02-03"]["calls"] == 1 and by_day["2026-02-03"]["texts"] == 0, by_day)
+check("Feb 5 has the text", by_day["2026-02-05"]["texts"] == 1, by_day)
+check("Feb 4 is a zero day", (by_day["2026-02-04"]["calls"], by_day["2026-02-04"]["texts"]) == (0, 0), by_day)
+all_days = client.get(f"/api/stats/daily?campaign_id={CAMP_D}", headers=hdr).json()["data"]
+check("no range starts at the first contact and runs to today",
+      all_days[0]["day"] == "2026-01-10" and len(all_days) > 30, all_days[:2])
+
+r = client.get(f"/api/stats/campaigns/{CAMP_D}", headers=hdrb)
+check("Client B gets 404 for A's campaign stats", r.status_code == 404, r.status_code)
+rows_b = client.get("/api/stats/campaigns?date_from=2026-02-01", headers=hdrb).json()["data"]
+check("Client B's campaign list never includes A's campaign", all(x["id"] != CAMP_D for x in rows_b), rows_b)
+r = client.get(f"/api/stats/daily?campaign_id={CAMP_D}&date_from=2026-02-01&date_to=2026-02-07", headers=hdrb)
+check("Client B sees only zeros in A's daily chart",
+      all(d["calls"] == 0 and d["texts"] == 0 for d in r.json()["data"]), r.json())
+r = client.get("/api/stats/summary?date_from=2026-02-01&date_to=2026-02-28", headers=hdrb).json()["data"]
+check("Client B's summary excludes A's February activity", (r["leads"], r["calls"], r["texts"]) == (0, 0, 0), r)
+
 print("\n24. Google Sheets export for leads and call history")
 import re
 

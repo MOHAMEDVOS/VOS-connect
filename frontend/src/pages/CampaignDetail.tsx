@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type LeadStatus } from "../api";
 import { useLoad } from "../hooks/useLoad";
+import DailyChart from "../components/DailyChart";
+import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
 import {
   Card, Empty, ErrorNote, Spinner, STAGE, StatTile, StatusBadge, Td, Th,
   fmtPct, fmtPhone, fmtWhen,
@@ -8,14 +11,21 @@ import {
 
 export default function CampaignDetail() {
   const { id } = useParams<{ id: string }>();
+  const [range, setRange] = useState<Range>(ALL_TIME);
   const { data, error } = useLoad(
-    () => Promise.all([api.campaign(id!), api.oneCampaignStat(id!), api.leads({ campaign_id: id! })]),
+    () => Promise.all([api.campaign(id!), api.leads({ campaign_id: id! })]),
     [id]
   );
-  const [campaign, stat, leads] = data ?? [null, null, null];
+  const { data: ranged, error: rangedError } = useLoad(() => {
+    const p = rangeParams(range);
+    return Promise.all([api.oneCampaignStat(id!, p), api.dailyStats({ ...p, campaign_id: id! })]);
+  }, [id, range.from, range.to]);
+  const [campaign, leads] = data ?? [null, null];
+  const [stat, daily] = ranged ?? [null, null];
+  const inRange = range.from !== "" || range.to !== "";
 
   if (error) return <div><ErrorNote message={error} /></div>;
-  if (!campaign || !stat || !leads) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;
+  if (!campaign || !leads) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;
 
   return (
     <div className="flex flex-col gap-8">
@@ -29,14 +39,25 @@ export default function CampaignDetail() {
         {` · ${campaign.mailed_count.toLocaleString()} homeowners`}
       </p>
 
-      <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatTile label="Response rate" value={fmtPct(stat.response_rate)}
-          sub={`${stat.leads} responded`} accent={STAGE.leads} />
-        <StatTile label="Qualified rate" value={fmtPct(stat.qualified_rate)}
-          sub={`${stat.qualified} qualified`} accent={STAGE.qualified} />
-        <StatTile label="Contacts" value={(stat.calls + stat.texts).toLocaleString()}
-          sub={`${stat.calls} calls · ${stat.texts} texts`} />
-      </section>
+      <DateRangePicker value={range} onChange={setRange} />
+
+      {rangedError && <ErrorNote message={rangedError} />}
+      {!rangedError && (!stat || !daily) && (
+        <div className="flex justify-center py-10"><Spinner size="lg" /></div>
+      )}
+      {stat && daily && (
+        <>
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <StatTile label="Response rate" value={fmtPct(stat.response_rate)}
+              sub={`${stat.leads} responded${inRange ? " in range" : ""}`} accent={STAGE.leads} />
+            <StatTile label="Qualified rate" value={fmtPct(stat.qualified_rate)}
+              sub={`${stat.qualified} qualified`} accent={STAGE.qualified} />
+            <StatTile label="Contacts" value={(stat.calls + stat.texts).toLocaleString()}
+              sub={`${stat.calls} calls · ${stat.texts} texts`} />
+          </section>
+          <DailyChart points={daily} title="Calls and texts per day" />
+        </>
+      )}
 
       <Card className="mt-6 p-5">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type CampaignStat } from "../api";
 import { useLoad } from "../hooks/useLoad";
+import DailyChart from "../components/DailyChart";
+import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
 import { Card, Empty, ErrorNote, Rate, Spinner, STAGE, Td, Th, fmtPct } from "../components/ui";
 
 /** Mailed is excluded from the chart -- at 10-100x the other values it would
@@ -67,17 +69,18 @@ function MiniFunnelChart({ stat }: { stat: CampaignStat }) {
 
 export default function Campaigns() {
   const [selectedId, setSelectedId] = useState<string>("");
+  const [range, setRange] = useState<Range>(ALL_TIME);
   const { data, error } = useLoad(
-    () => Promise.all([api.summary(), api.campaignStats()]),
-    []
+    () => {
+      const p = rangeParams(range);
+      return Promise.all([api.summary(p), api.campaignStats(p), api.dailyStats(p)]);
+    },
+    [range.from, range.to]
   );
-  const [summary, rows] = data ?? [null, null];
+  const [summary, rows, daily] = data ?? [null, null, null];
 
-  if (error) return <div><ErrorNote message={error} /></div>;
-  if (!summary || !rows) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;
-
-  const activeId = selectedId || rows[0]?.id || "";
-  const selected = rows.find((c) => c.id === activeId) ?? rows[0];
+  const activeId = selectedId || rows?.[0]?.id || "";
+  const selected = rows?.find((c) => c.id === activeId) ?? rows?.[0];
 
   return (
     <div className="flex flex-col gap-8">
@@ -88,6 +91,13 @@ export default function Campaigns() {
         </p>
       </header>
 
+      <DateRangePicker value={range} onChange={setRange} />
+
+      {error && <ErrorNote message={error} />}
+      {!error && (!summary || !rows || !daily) && (
+        <div className="flex justify-center py-20"><Spinner size="lg" /></div>
+      )}
+      {summary && rows && daily && <>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_280px] lg:items-start">
         <Card className="overflow-hidden">
           {rows.length === 0 ? (
@@ -156,11 +166,14 @@ export default function Campaigns() {
             </label>
 
             <div className="mt-5">
-              <MiniFunnelChart stat={selected} />
+              {selected && <MiniFunnelChart stat={selected} />}
             </div>
           </Card>
         )}
       </div>
+
+      <DailyChart points={daily} title="Calls and texts per day" />
+      </>}
     </div>
   );
 }
