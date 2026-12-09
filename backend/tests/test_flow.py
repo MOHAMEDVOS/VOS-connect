@@ -891,6 +891,13 @@ s_d = stat_d()
 check("stats count them under the new names", (s_d["interested"], s_d["not_interested"]) == (0, 1), s_d)
 r = client.get("/api/leads?status=not%20interested", headers=hdr)
 check("the leads filter works with the new name", [x["id"] for x in r.json()["data"]] == [LEAD_D1], r.json())
+r = client.post("/api/lead-statuses", headers=hdr, json={"name": "Needs follow-up", "color": "#2563eb"})
+check("'Needs follow-up' is a reserved built-in name", r.status_code == 400, r.json())
+for new_builtin in ("needs follow-up", "needs manual review"):
+    r = client.patch(f"/api/leads/{LEAD_D1}/status", headers=hdr, json={"status": new_builtin})
+    check(f"a lead can be set to '{new_builtin}'", r.status_code == 200 and r.json()["data"]["status"] == new_builtin, r.json())
+    check(f"'{new_builtin}' is stored as that exact string",
+          psql_value(f"SELECT status FROM leads WHERE id='{LEAD_D1}'") == new_builtin)
 
 # Re-run migration 016 on old-style data: old names move over, history follows, and a
 # tenant's own look-alike custom status is folded in rather than left as a duplicate.

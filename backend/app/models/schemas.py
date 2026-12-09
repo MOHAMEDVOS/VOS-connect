@@ -99,7 +99,7 @@ STATUS_COLORS = (
     "#7c3aed", "#0891b2", "#db2777", "#64748b",
 )
 
-BUILTIN_STATUSES = ("new", "interested", "not interested")
+BUILTIN_STATUSES = ("new", "interested", "not interested", "needs follow-up", "needs manual review")
 
 
 class LeadStatusCreate(BaseModel):

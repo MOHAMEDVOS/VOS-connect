@@ -54,6 +54,8 @@ const STATUS_STYLE: Record<LeadStatus, { bg: string; fg: string; label: string }
   new: { bg: "var(--surface-soft)", fg: "var(--t-muted)", label: "New" },
   interested: { bg: "var(--badge-bg)", fg: "var(--badge-text)", label: "Interested" },
   "not interested": { bg: "var(--semantic-error-bg)", fg: "var(--semantic-error)", label: "Not interested" },
+  "needs follow-up": { bg: "var(--semantic-warning-bg)", fg: "var(--semantic-warning)", label: "Needs follow-up" },
+  "needs manual review": { bg: "var(--surface-soft)", fg: "var(--semantic-warning)", label: "Needs manual review" },
 };
 
 export function StatusBadge({ status, color }: { status: LeadStatus; color?: string }) {

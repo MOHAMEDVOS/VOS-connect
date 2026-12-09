@@ -170,7 +170,7 @@ export const api = {
 /** New/Interested/Not interested are the fixed outcomes that drive the KPI math in
  *  stats.ts -- a tenant's custom statuses (CustomStatus below) are always
  *  extra buckets on top of these three, never a KPI input themselves. */
-export const BUILTIN_STATUSES = ["new", "interested", "not interested"] as const;
+export const BUILTIN_STATUSES = ["new", "interested", "not interested", "needs follow-up", "needs manual review"] as const;
 
 export type LeadStatus = string;
 
