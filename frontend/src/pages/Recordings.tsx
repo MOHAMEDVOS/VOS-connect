@@ -246,7 +246,7 @@ export default function Recordings() {
                     <Td onClick={(e) => e.stopPropagation()} className="min-w-[220px]">
                       {r.audio_url ? (
                         <TranscriptPanel contactId={r.id} initial={transcriptOf(r)}
-                          canTranscribe={user?.role !== "member"} />
+                          canTranscribe={user?.role !== "member"} audioUrl={r.audio_url} />
                       ) : <span className="text-t-muted">—</span>}
                     </Td>
                   </tr>

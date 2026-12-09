@@ -145,7 +145,7 @@ export default function LeadDetail() {
                   </div>
                 )}
                 {c.audio_url && (
-                  <TranscriptPanel contactId={c.id} initial={transcriptOf(c)} canTranscribe={user?.role !== "member"} />
+                  <TranscriptPanel contactId={c.id} initial={transcriptOf(c)} canTranscribe={user?.role !== "member"} audioUrl={c.audio_url} />
                 )}
               </li>
             ))}

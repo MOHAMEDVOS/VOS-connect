@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { getToken } from "../api";
+import { registerAudio } from "../lib/audioRegistry";
 import { fmtDuration } from "./ui";
 import { Spinner } from "./ui/Spinner";
 
@@ -24,7 +25,15 @@ export default function AudioPlayer({ url }: { url: string }) {
   const [error, setError] = useState<string | null>(null);
   const objectUrl = useRef<string | null>(null);
 
-  const audioRef = useRef<HTMLAudioElement>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  // Callback ref: keeps audioRef and tells the transcript box which element to follow.
+  const setAudio = useCallback(
+    (el: HTMLAudioElement | null) => {
+      audioRef.current = el;
+      registerAudio(url, el);
+    },
+    [url]
+  );
   const waveRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number>(0);
   const [playing, setPlaying] = useState(false);
@@ -119,7 +128,7 @@ export default function AudioPlayer({ url }: { url: string }) {
   return (
     <div className="flex w-full min-w-[220px] items-center gap-4 rounded-full border border-b-subtle bg-c-base p-2 pr-5 shadow-2xl">
       <audio
-        ref={audioRef}
+        ref={setAudio}
         src={src}
         autoPlay
         onPlay={() => setPlaying(true)}

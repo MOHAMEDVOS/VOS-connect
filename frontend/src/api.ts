@@ -350,13 +350,22 @@ export interface Lead {
 
 export type Intent = "interested" | "not_interested" | "wrong_number" | "callback_requested" | "unclear";
 
-/** `transcript` (the text) only comes from the single-call endpoint, never from lists. */
+/** One spoken word; start and end are seconds into the recording. */
+export interface TranscriptWord {
+  word: string;
+  start: number;
+  end: number;
+  speaker: string | null;
+}
+
+/** `transcript` (the text) and `words` only come from the single-call endpoint, never from lists. */
 export interface TranscriptInfo {
   status: "processing" | "completed" | "failed";
   summary: string | null;
   intent: Intent | null;
   error: string | null;
   transcript?: string | null;
+  words?: TranscriptWord[] | null;
 }
 
 /** The transcript columns list endpoints add to a call. */

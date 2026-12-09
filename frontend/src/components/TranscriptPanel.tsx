@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Intent, type TranscriptInfo } from "../api";
+import { useAudioElement } from "../lib/audioRegistry";
+import TranscriptBox from "./TranscriptBox";
 
 const INTENT_LABEL: Record<Intent, string> = {
   interested: "Interested",
@@ -16,13 +18,16 @@ export default function TranscriptPanel({
   contactId,
   initial,
   canTranscribe,
+  audioUrl,
 }: {
   contactId: string;
   initial: TranscriptInfo | null;
   canTranscribe: boolean;
+  audioUrl?: string;
 }) {
   const [info, setInfo] = useState<TranscriptInfo | null>(initial);
-  const [text, setText] = useState<string | null>(null);
+  const [detail, setDetail] = useState<TranscriptInfo | null>(null);
+  const audioEl = useAudioElement(audioUrl);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const processing = info?.status === "processing";
@@ -49,9 +54,9 @@ export default function TranscriptPanel({
   }
 
   async function toggleText() {
-    if (text !== null) return setText(null);
+    if (detail !== null) return setDetail(null);
     try {
-      setText((await api.transcript(contactId)).transcript ?? "");
+      setDetail(await api.transcript(contactId));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load the transcript");
     }
@@ -75,12 +80,12 @@ export default function TranscriptPanel({
           )}
           <p className="max-w-[60ch] text-t-secondary">{info.summary}</p>
           <button onClick={toggleText} className={`${LINK} self-start`}>
-            {text === null ? "Show transcript" : "Hide transcript"}
+            {detail === null ? "Show transcript" : "Hide transcript"}
           </button>
-          {text !== null && (
-            <pre className="max-w-[60ch] whitespace-pre-wrap font-sans text-[12px] text-t-secondary">
-              {text || "No speech was detected."}
-            </pre>
+          {detail !== null && (
+            <div className="max-w-[60ch]">
+              <TranscriptBox words={detail.words} audioEl={audioEl} fallbackText={detail.transcript ?? ""} />
+            </div>
           )}
         </div>
       )}
