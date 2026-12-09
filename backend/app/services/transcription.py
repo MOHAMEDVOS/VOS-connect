@@ -135,15 +135,16 @@ async def summarize(text: str) -> tuple[str, str]:
     return summary, intent
 
 
-# A new row, or a retry of a failed one. A job still "processing" after 15 minutes
-# died with the server, so it can be taken over. RETURNING nothing = already
-# running or done: no second job, no second bill.
+# A new row, or a retry of a failed one. A job still "processing" after 30 minutes
+# died with the server, so it can be taken over. Must stay above the longest live job
+# (15 min of polling plus download and summary), or a running job gets paid for twice.
+# RETURNING nothing = already running or done: no second job, no second bill.
 _START = """
     INSERT INTO call_transcripts (tenant_id, contact_id, status) VALUES ($1, $2, 'processing')
     ON CONFLICT (contact_id) DO UPDATE SET status = 'processing', error = NULL, updated_at = now()
     WHERE call_transcripts.status = 'failed'
        OR (call_transcripts.status = 'processing'
-           AND call_transcripts.updated_at < now() - interval '15 minutes')
+           AND call_transcripts.updated_at < now() - interval '30 minutes')
     RETURNING status, summary, intent, error
 """
 
@@ -184,8 +185,8 @@ async def _apply_lead_status(conn: asyncpg.Connection, tenant_id: UUID, contact_
     )
     await conn.execute(
         """
-        INSERT INTO lead_status_events (tenant_id, lead_id, from_status, to_status, note, changed_by)
-        VALUES ($1, $2, $3, $4, $5, NULL)
+        INSERT INTO lead_status_events (tenant_id, lead_id, from_status, to_status, note, changed_by, changed_at)
+        VALUES ($1, $2, $3, $4, $5, NULL, clock_timestamp())
         """,
         tenant_id, row["id"], row["status"], new_status, AI_NOTE,
     )
@@ -197,7 +198,9 @@ async def _save(tenant_id: UUID, contact_id: UUID, *, lead_status: str | None = 
         await conn.execute(
             """
             UPDATE call_transcripts
-            SET status = $2, transcript = $3, summary = $4, intent = $5, error = $6, updated_at = now()
+            SET status = COALESCE($2, status), transcript = COALESCE($3, transcript),
+                summary = COALESCE($4, summary), intent = COALESCE($5, intent),
+                error = $6, updated_at = now()
             WHERE contact_id = $1
             """,
             contact_id, fields["status"], fields["transcript"], fields["summary"],
@@ -221,14 +224,23 @@ async def auto_start(background: BackgroundTasks, tenant_id: UUID, contact_id: U
         background.add_task(run_transcription, tenant_id, contact_id, url)
 
 
+async def _stored_transcript(tenant_id: UUID, contact_id: UUID) -> str | None:
+    async with tenant_tx(tenant_id) as conn:
+        return await conn.fetchval("SELECT transcript FROM call_transcripts WHERE contact_id = $1", contact_id)
+
+
 async def run_transcription(tenant_id: UUID, contact_id: UUID, recording_url: str) -> None:
     """Background job. Opens its own tenant transaction: the request that queued it
-    is already over, and without app.tenant_id the row policy would block the write."""
+    is already over, and without app.tenant_id the row policy would block the write.
+    Paid-for text is saved before the summary, and a retry reuses it: AssemblyAI is billed once."""
     try:
-        resp = await twilio_client.fetch_recording(recording_url)
-        if resp.status_code >= 300:
-            raise TranscriptionFailed("Could not load the recording.")
-        text = await _assemblyai_transcribe(resp.content)
+        text = await _stored_transcript(tenant_id, contact_id)
+        if text is None:
+            resp = await twilio_client.fetch_recording(recording_url)
+            if resp.status_code >= 300:
+                raise TranscriptionFailed("Could not load the recording.")
+            text = await _assemblyai_transcribe(resp.content)
+            await _save(tenant_id, contact_id, transcript=text)   # status stays 'processing'
         if text.strip():
             summary, intent = await summarize(text)
             lead_status = STATUS_FOR_INTENT[intent]

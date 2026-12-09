@@ -830,7 +830,7 @@ psql(f"INSERT INTO call_transcripts (tenant_id,contact_id,status) VALUES ('{TENA
 before = calls["aai"]
 r = client.post(f"/api/recordings/{c4}/transcribe", headers=hdr)
 check("a job still running is not started twice", r.json()["data"]["status"] == "processing" and calls["aai"] == before, r.json())
-psql(f"UPDATE call_transcripts SET updated_at = now() - interval '20 minutes' WHERE contact_id='{c4}'")
+psql(f"UPDATE call_transcripts SET updated_at = now() - interval '35 minutes' WHERE contact_id='{c4}'")
 client.post(f"/api/recordings/{c4}/transcribe", headers=hdr)
 check("a job stuck for 15+ minutes (server died) is taken over",
       calls["aai"] == before + 1 and client.get(f"/api/recordings/{c4}/transcript", headers=hdr).json()["data"]["status"] == "completed")
@@ -925,6 +925,53 @@ _, k9b = new_lead_call(lead_id=lead9)
 transcribe_as(k9b, "interested")
 check("a lead already at the target status gets no duplicate event", status_event_count(lead9) == events9 == 1,
       status_event_count(lead9))
+
+c6 = new_call()
+psql(f"INSERT INTO call_transcripts (tenant_id,contact_id,status) VALUES ('{TENANT_A}','{c6}','processing')")
+psql(f"UPDATE call_transcripts SET updated_at = now() - interval '20 minutes' WHERE contact_id='{c6}'")
+before6 = calls["aai"]
+client.post(f"/api/recordings/{c6}/transcribe", headers=hdr)
+check("a job back-dated 20 minutes is still running, not taken over",
+      calls["aai"] == before6 and psql_value(f"SELECT status FROM call_transcripts WHERE contact_id='{c6}'") == "processing")
+
+# item 1: a paid transcript survives a failed summary; the retry does not pay AssemblyAI again
+lead11, k11 = new_lead_call(); mode["bad_json"] = True
+transcribe_as(k11, "interested")
+row11 = client.get(f"/api/recordings/{k11}/transcript", headers=hdr).json()["data"]
+check("a Groq failure after transcription is saved as failed", row11["status"] == "failed", row11)
+check("the paid transcript text is kept on the failed row", SECRET in (row11.get("transcript") or ""), row11)
+check("and the lead goes to manual review", lead_status(lead11) == "needs manual review", lead_status(lead11))
+mode["bad_json"] = False; mode["intent"] = "not_interested"
+aai_before, groq_before11 = calls["aai"], calls["groq"]
+client.post(f"/api/recordings/{k11}/transcribe", headers=hdr)
+check("the retry does not pay AssemblyAI again", calls["aai"] == aai_before, calls)
+check("the retry calls Groq again", calls["groq"] == groq_before11 + 1, calls)
+row11 = client.get(f"/api/recordings/{k11}/transcript", headers=hdr).json()["data"]
+check("the retry completes", row11["status"] == "completed", row11)
+check("and the lead takes the new verdict", lead_status(lead11) == "not interested", lead_status(lead11))
+
+# item 3: the person's PATCH starts during the AI's lock wait and commits after the AI's event.
+# Its event must still be the later one, so the next AI call sees the person's choice.
+lead12, k12 = new_lead_call()
+holder = subprocess.Popen(["psql", "-q", "-d", "resva_e2e", "-v", "ON_ERROR_STOP=1", "-c",
+    f"BEGIN; SELECT 1 FROM leads WHERE id='{lead12}' FOR UPDATE; SELECT pg_sleep(1); "
+    f"UPDATE leads SET status='interested' WHERE id='{lead12}'; "
+    f"INSERT INTO lead_status_events (tenant_id,lead_id,from_status,to_status,note,changed_by,changed_at) "
+    f"VALUES ('{TENANT_A}','{lead12}','new','interested','{transcription.AI_NOTE}',NULL,clock_timestamp()); COMMIT;"],
+    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for _ in range(200):   # wait until the holder is sleeping, i.e. holds the lead's lock
+    if psql_value("SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'BEGIN; SELECT 1 FROM leads%' AND state = 'active'") != "0":
+        break
+    time.sleep(0.05)
+time.sleep(0.2)
+r12 = client.patch(f"/api/leads/{lead12}/status", headers=hdr, json={"status": "not interested"})
+holder.wait()
+check("the person's status change is saved", r12.status_code == 200 and lead_status(lead12) == "not interested", r12.json())
+check("the person's event is later than the AI's event it raced", psql_value(
+    f"SELECT (SELECT max(changed_at) FROM lead_status_events WHERE lead_id='{lead12}' AND changed_by IS NOT NULL) > "
+    f"(SELECT max(changed_at) FROM lead_status_events WHERE lead_id='{lead12}' AND changed_by IS NULL)") == "t")
+transcribe_as(k12, "callback_requested")
+check("so a later AI call leaves the person's status alone", lead_status(lead12) == "not interested", lead_status(lead12))
 
 # Race: a person's status change commits while the job waits for the lead's lock.
 # The job must see the person's event, not the AI event it had before the wait.

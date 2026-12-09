@@ -222,8 +222,8 @@ async def update_status(
         await conn.execute(
             """
             INSERT INTO lead_status_events (tenant_id, lead_id, from_status,
-                                            to_status, note, changed_by)
-            VALUES ($1,$2,$3,$4,$5,$6)
+                                            to_status, note, changed_by, changed_at)
+            VALUES ($1,$2,$3,$4,$5,$6, clock_timestamp())
             """,
             user.tenant_id, lead_id, previous, payload.status, payload.note, user.id,
         )
