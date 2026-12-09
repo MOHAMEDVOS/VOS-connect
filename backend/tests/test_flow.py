@@ -914,6 +914,31 @@ check("a custom 'Not Interested' lead joins the built-in one", psql_value(f"SELE
 check("the duplicate custom status is removed", psql_value("SELECT count(*) FROM lead_statuses WHERE lower(name::text)='not interested'") == "0")
 check("status history is renamed too", psql_value(f"SELECT to_status FROM lead_status_events WHERE lead_id='{LEAD_D2}' AND from_status='new' ORDER BY changed_at DESC LIMIT 1") in ("interested",), "")
 
+# Re-run migration 017 on a tenant's own capitalised look-alikes: leads and history
+# move onto the exact lowercase built-in names, and the custom rows go.
+LEAD_G, LEAD_H = "d3333333-0000-0000-0000-000000000003", "d4444444-0000-0000-0000-000000000004"
+psql(f"""
+INSERT INTO lead_statuses (tenant_id,name,color) VALUES
+ ('{TENANT_A}','Needs Follow-up','#d97706'), ('{TENANT_A}','Needs MANUAL review','#64748b');
+INSERT INTO leads (id,tenant_id,campaign_id,phone_e164,first_contact_at,last_contact_at,status) VALUES
+ ('{LEAD_G}','{TENANT_A}','{CAMP_D}','+15550001003','2026-02-04 12:00+00','2026-02-04 12:00+00','Needs Follow-up'),
+ ('{LEAD_H}','{TENANT_A}','{CAMP_D}','+15550001004','2026-02-04 12:00+00','2026-02-04 12:00+00','Needs MANUAL review');
+INSERT INTO lead_status_events (tenant_id,lead_id,from_status,to_status) VALUES
+ ('{TENANT_A}','{LEAD_G}','new','Needs Follow-up'), ('{TENANT_A}','{LEAD_H}','new','Needs MANUAL review');
+""")
+r = subprocess.run(["psql","-q","-d","resva_e2e","-v","ON_ERROR_STOP=1","-f", str(pathlib.Path(here,"migrations","017_auto_transcribe.sql"))], capture_output=True, text=True)
+check("migration 017 re-runs", r.returncode == 0, r.stderr)
+check("a custom 'Needs Follow-up' lead becomes the built-in status",
+      psql_value(f"SELECT status FROM leads WHERE id='{LEAD_G}'") == "needs follow-up", psql_value(f"SELECT status FROM leads WHERE id='{LEAD_G}'"))
+check("a custom 'Needs MANUAL review' lead becomes the built-in status",
+      psql_value(f"SELECT status FROM leads WHERE id='{LEAD_H}'") == "needs manual review", psql_value(f"SELECT status FROM leads WHERE id='{LEAD_H}'"))
+check("status history follows onto 'needs follow-up'",
+      psql_value(f"SELECT to_status FROM lead_status_events WHERE lead_id='{LEAD_G}'") == "needs follow-up")
+check("status history follows onto 'needs manual review'",
+      psql_value(f"SELECT to_status FROM lead_status_events WHERE lead_id='{LEAD_H}'") == "needs manual review")
+check("the custom look-alikes are removed",
+      psql_value("SELECT count(*) FROM lead_statuses WHERE lower(name::text) IN ('needs follow-up','needs manual review')") == "0")
+
 print("\n24. Google Sheets export for leads and call history")
 import re
 

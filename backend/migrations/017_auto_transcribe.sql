@@ -25,5 +25,21 @@ $$;
 GRANT EXECUTE ON FUNCTION attach_call_recording(text, text, text, integer) TO resva_app;
 
 -- These two become built-in statuses (set by auto-transcribe). A tenant that already
--- made custom statuses with these names would clash with them, so the duplicates go.
+-- made custom statuses with these names may have leads and history under its own
+-- capitalisation. Those move onto the built-in lowercase names before the duplicates go.
+UPDATE leads SET status = 'needs follow-up'
+    WHERE lower(status) = 'needs follow-up' AND status <> 'needs follow-up';
+UPDATE leads SET status = 'needs manual review'
+    WHERE lower(status) = 'needs manual review' AND status <> 'needs manual review';
+
+UPDATE lead_status_events SET
+    from_status = CASE WHEN lower(from_status) = 'needs follow-up' THEN 'needs follow-up'
+                       WHEN lower(from_status) = 'needs manual review' THEN 'needs manual review'
+                       ELSE from_status END,
+    to_status   = CASE WHEN lower(to_status) = 'needs follow-up' THEN 'needs follow-up'
+                       WHEN lower(to_status) = 'needs manual review' THEN 'needs manual review'
+                       ELSE to_status END
+WHERE lower(from_status) IN ('needs follow-up', 'needs manual review')
+   OR lower(to_status) IN ('needs follow-up', 'needs manual review');
+
 DELETE FROM lead_statuses WHERE lower(name::text) IN ('needs follow-up', 'needs manual review');
