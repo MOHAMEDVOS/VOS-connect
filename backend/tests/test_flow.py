@@ -568,6 +568,44 @@ check("Client B sees only zeros in A's daily chart",
 r = client.get("/api/stats/summary?date_from=2026-02-01&date_to=2026-02-28", headers=hdrb).json()["data"]
 check("Client B's summary excludes A's February activity", (r["leads"], r["calls"], r["texts"]) == (0, 0, 0), r)
 
+print("\nP2. Answer rate and average call length")
+CAMP_E, LEAD_E = "eeeeeeee-0000-0000-0000-00000000000e", "e1111111-0000-0000-0000-000000000001"
+psql(f"""
+INSERT INTO campaigns (id,tenant_id,name,mailed_count) VALUES ('{CAMP_E}','{TENANT_A}','Answer Test',50);
+INSERT INTO leads (id,tenant_id,campaign_id,phone_e164,first_contact_at,last_contact_at)
+ VALUES ('{LEAD_E}','{TENANT_A}','{CAMP_E}','+15550002001','2026-03-02 12:00+00','2026-04-01 12:00+00');
+INSERT INTO contacts (tenant_id,lead_id,campaign_id,kind,direction,occurred_at,duration_seconds,was_answered,provider,provider_event_id) VALUES
+ ('{TENANT_A}','{LEAD_E}','{CAMP_E}','call','inbound','2026-03-02 12:00+00',120,true ,'test','p2-a1'),
+ ('{TENANT_A}','{LEAD_E}','{CAMP_E}','call','inbound','2026-03-03 12:00+00', 60,true ,'test','p2-a2'),
+ ('{TENANT_A}','{LEAD_E}','{CAMP_E}','call','inbound','2026-03-04 12:00+00',  0,false,'test','p2-m1'),
+ ('{TENANT_A}','{LEAD_E}','{CAMP_E}','call','inbound','2026-04-01 12:00+00',300,NULL ,'test','p2-u1'),
+ ('{TENANT_A}','{LEAD_E}','{CAMP_E}','sms' ,'inbound','2026-03-05 12:00+00',NULL,NULL ,'test','p2-s1');
+""")
+
+def stat_e(qs=""):
+    rows = client.get(f"/api/stats/campaigns{qs}", headers=hdr).json()["data"]
+    return next(x for x in rows if x["id"] == CAMP_E)
+
+s_all = stat_e()
+check("4 calls counted, text not counted as a call", s_all["calls"] == 4 and s_all["texts"] == 1, s_all)
+check("unknown (NULL) calls are left out of the answer rate: 2 of 3 known",
+      (s_all["answered"], s_all["missed"], s_all["answer_rate"]) == (2, 1, 0.6667), s_all)
+check("average length covers answered calls only: (120+60)/2 = 90s", s_all["avg_call_seconds"] == 90, s_all)
+s_mar = stat_e("?date_from=2026-03-01&date_to=2026-03-31")
+check("answer rate follows the date range", (s_mar["calls"], s_mar["answer_rate"]) == (3, 0.6667), s_mar)
+s_apr = stat_e("?date_from=2026-04-01&date_to=2026-04-30")
+check("only an unknown call in range: answer rate is blank, not 0%",
+      s_apr["calls"] == 1 and s_apr["answer_rate"] is None and s_apr["avg_call_seconds"] is None, s_apr)
+check("a campaign with no calls has no answer rate", stat_d()["answer_rate"] is None, stat_d())
+
+sm = client.get("/api/stats/summary?date_from=2026-03-01&date_to=2026-03-31", headers=hdr).json()["data"]
+check("summary carries the answer rate and average length",
+      (sm["answered"], sm["missed"], sm["answer_rate"], sm["avg_call_seconds"]) == (2, 1, 0.6667, 90), sm)
+sm_b = client.get("/api/stats/summary?date_from=2026-03-01&date_to=2026-03-31", headers=hdrb).json()["data"]
+check("Client B's summary has none of A's calls", (sm_b["calls"], sm_b["answer_rate"], sm_b["avg_call_seconds"]) == (0, None, None), sm_b)
+r = client.get(f"/api/stats/campaigns/{CAMP_E}", headers=hdrb)
+check("Client B cannot read A's answer stats by campaign id", r.status_code == 404, r.status_code)
+
 print("\n24. Google Sheets export for leads and call history")
 import re
 

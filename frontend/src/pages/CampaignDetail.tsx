@@ -6,7 +6,7 @@ import DailyChart from "../components/DailyChart";
 import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
 import {
   Card, Empty, ErrorNote, Spinner, STAGE, StatTile, StatusBadge, Td, Th,
-  fmtPct, fmtPhone, fmtWhen,
+  answeredSub, fmtDuration, fmtPct, fmtPhone, fmtWhen,
 } from "../components/ui";
 
 export default function CampaignDetail() {
@@ -47,11 +47,14 @@ export default function CampaignDetail() {
       )}
       {stat && daily && (
         <>
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
             <StatTile label="Response rate" value={fmtPct(stat.response_rate)}
               sub={`${stat.leads} responded${inRange ? " in range" : ""}`} accent={STAGE.leads} />
             <StatTile label="Qualified rate" value={fmtPct(stat.qualified_rate)}
               sub={`${stat.qualified} qualified`} accent={STAGE.qualified} />
+            <StatTile label="Answer rate" value={fmtPct(stat.answer_rate)} sub={answeredSub(stat)} />
+            <StatTile label="Avg call length" value={fmtDuration(stat.avg_call_seconds)}
+              sub="answered calls only" />
             <StatTile label="Contacts" value={(stat.calls + stat.texts).toLocaleString()}
               sub={`${stat.calls} calls · ${stat.texts} texts`} />
           </section>

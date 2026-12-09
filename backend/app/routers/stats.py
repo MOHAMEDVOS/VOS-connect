@@ -7,6 +7,10 @@ Every endpoint takes an optional date_from / date_to (inclusive). With a range:
   * mailed_count never changes, so response rate = "homeowners who first got in
     touch in the range" / "everyone mailed" and reads lower than the all-time rate.
 Day boundaries are UTC until the tenant timezone lands (see _day_start).
+
+Answer rate = answered / (answered + missed) calls. A call whose was_answered is
+NULL is unknown and counts in neither. Average call length covers answered calls
+only: a missed call is 0 seconds and would drag the average down.
 """
 
 from datetime import date
@@ -33,6 +37,16 @@ def _in_range(column: str) -> str:
     )
 
 
+_CONTACT_AGGREGATES = """
+    count(*) FILTER (WHERE kind = 'call')                 AS calls,
+    count(*) FILTER (WHERE kind = 'sms')                  AS texts,
+    count(*) FILTER (WHERE kind = 'call' AND was_answered)      AS answered,
+    count(*) FILTER (WHERE kind = 'call' AND NOT was_answered)  AS missed,
+    round(avg(duration_seconds) FILTER (
+        WHERE kind = 'call' AND was_answered AND duration_seconds IS NOT NULL
+    ))::int                                               AS avg_call_seconds
+"""
+
 # Leads and contacts are counted in separate subqueries: joined together, a text
 # sent in the range by someone who first called before it would be dropped.
 _CAMPAIGN_STATS = f"""
@@ -41,7 +55,10 @@ _CAMPAIGN_STATS = f"""
            coalesce(l.qualified, 0) AS qualified,
            coalesce(l.lost, 0)      AS lost,
            coalesce(ct.calls, 0)    AS calls,
-           coalesce(ct.texts, 0)    AS texts
+           coalesce(ct.texts, 0)    AS texts,
+           coalesce(ct.answered, 0) AS answered,
+           coalesce(ct.missed, 0)   AS missed,
+           ct.avg_call_seconds
     FROM campaigns c
     LEFT JOIN (
         SELECT campaign_id,
@@ -53,9 +70,7 @@ _CAMPAIGN_STATS = f"""
         GROUP BY campaign_id
     ) l ON l.campaign_id = c.id
     LEFT JOIN (
-        SELECT campaign_id,
-               count(*) FILTER (WHERE kind = 'call') AS calls,
-               count(*) FILTER (WHERE kind = 'sms')  AS texts
+        SELECT campaign_id, {_CONTACT_AGGREGATES}
         FROM contacts
         WHERE {_in_range("occurred_at")}
         GROUP BY campaign_id
@@ -105,9 +120,18 @@ def _rates(*, leads: int, qualified: int, mailed: int) -> dict:
     }
 
 
+def _answer_rate(d: dict) -> dict:
+    known = d["answered"] + d["missed"]
+    return {"answer_rate": round(d["answered"] / known, 4) if known else None}
+
+
 def _with_rates(row) -> dict:
     d = dict(row)
-    return d | _rates(leads=d["leads"], qualified=d["qualified"], mailed=d["mailed_count"])
+    return (
+        d
+        | _rates(leads=d["leads"], qualified=d["qualified"], mailed=d["mailed_count"])
+        | _answer_rate(d)
+    )
 
 
 @router.get("/campaigns")
@@ -138,23 +162,23 @@ async def summary(user: CurrentUser = Depends(current_user), rng: tuple = Depend
     async with tenant_tx(user.tenant_id) as conn:
         row = await conn.fetchrow(
             f"""
-            SELECT
-                (SELECT count(*) FROM campaigns)                       AS campaigns,
-                (SELECT coalesce(sum(mailed_count), 0) FROM campaigns) AS mailed,
-                (SELECT count(*) FROM leads
-                  WHERE {_in_range("first_contact_at")})               AS leads,
-                (SELECT count(*) FROM leads
-                  WHERE status = 'qualified'
-                    AND {_in_range("first_contact_at")})               AS qualified,
-                (SELECT count(*) FROM contacts
-                  WHERE kind = 'call' AND {_in_range("occurred_at")})  AS calls,
-                (SELECT count(*) FROM contacts
-                  WHERE kind = 'sms' AND {_in_range("occurred_at")})   AS texts
+            SELECT c.campaigns, c.mailed, l.leads, l.qualified, ct.*
+            FROM (SELECT count(*) AS campaigns, coalesce(sum(mailed_count), 0) AS mailed
+                  FROM campaigns) c,
+                 (SELECT count(*) AS leads,
+                         count(*) FILTER (WHERE status = 'qualified') AS qualified
+                  FROM leads WHERE {_in_range("first_contact_at")}) l,
+                 (SELECT {_CONTACT_AGGREGATES}
+                  FROM contacts WHERE {_in_range("occurred_at")}) ct
             """,
             *rng,
         )
     d = dict(row)
-    return ok(d | _rates(leads=d["leads"], qualified=d["qualified"], mailed=d["mailed"]))
+    return ok(
+        d
+        | _rates(leads=d["leads"], qualified=d["qualified"], mailed=d["mailed"])
+        | _answer_rate(d)
+    )
 
 
 @router.get("/daily")

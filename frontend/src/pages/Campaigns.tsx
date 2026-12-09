@@ -4,7 +4,9 @@ import { api, type CampaignStat } from "../api";
 import { useLoad } from "../hooks/useLoad";
 import DailyChart from "../components/DailyChart";
 import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
-import { Card, Empty, ErrorNote, Rate, Spinner, STAGE, Td, Th, fmtPct } from "../components/ui";
+import {
+  Card, Empty, ErrorNote, Rate, Spinner, StatTile, STAGE, Td, Th, answeredSub, fmtDuration, fmtPct,
+} from "../components/ui";
 
 /** Mailed is excluded from the chart -- at 10-100x the other values it would
  *  flatten them on a shared scale. Lost uses the reserved status red, not the
@@ -62,6 +64,14 @@ function MiniFunnelChart({ stat }: { stat: CampaignStat }) {
           <span className="text-t-muted">Lost rate</span>
           <span className="tabular font-medium text-[var(--chart-negative)]">{fmtPct(lostRate)}</span>
         </div>
+        <div className="flex items-center justify-between text-[13px]">
+          <span className="text-t-muted">Answer rate</span>
+          <span className="tabular font-medium text-t-primary">{fmtPct(stat.answer_rate)}</span>
+        </div>
+        <div className="flex items-center justify-between text-[13px]">
+          <span className="text-t-muted">Avg call length</span>
+          <span className="tabular font-medium text-t-primary">{fmtDuration(stat.avg_call_seconds)}</span>
+        </div>
       </div>
     </div>
   );
@@ -98,6 +108,18 @@ export default function Campaigns() {
         <div className="flex justify-center py-20"><Spinner size="lg" /></div>
       )}
       {summary && rows && daily && <>
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatTile label="Response rate" value={fmtPct(summary.response_rate)}
+          sub={`${summary.leads.toLocaleString()} of ${summary.mailed.toLocaleString()} mailed`}
+          accent={STAGE.leads} />
+        <StatTile label="Qualified rate" value={fmtPct(summary.qualified_rate)}
+          sub={`${summary.qualified.toLocaleString()} of ${summary.leads.toLocaleString()} leads`}
+          accent={STAGE.qualified} />
+        <StatTile label="Answer rate" value={fmtPct(summary.answer_rate)} sub={answeredSub(summary)} />
+        <StatTile label="Avg call length" value={fmtDuration(summary.avg_call_seconds)}
+          sub="answered calls only" />
+      </section>
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_280px] lg:items-start">
         <Card className="overflow-hidden">
           {rows.length === 0 ? (
@@ -115,6 +137,8 @@ export default function Campaigns() {
                     <Th>Contacted</Th>
                     <Th>Response</Th>
                     <Th>Qualified</Th>
+                    <Th>Answered</Th>
+                    <Th>Avg call</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -142,6 +166,8 @@ export default function Campaigns() {
                       <Td className="tabular font-semibold">{c.leads}</Td>
                       <Td><Rate value={c.response_rate} /></Td>
                       <Td><Rate value={c.qualified_rate} /></Td>
+                      <Td className="tabular">{fmtPct(c.answer_rate)}</Td>
+                      <Td className="tabular">{fmtDuration(c.avg_call_seconds)}</Td>
                     </tr>
                   ))}
                 </tbody>

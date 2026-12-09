@@ -77,6 +77,10 @@ export function fmtPct(value: number | null) {
   return value === null || value === undefined ? "—" : `${(value * 100).toFixed(1)}%`;
 }
 
+/** Sub-line for an answer-rate tile; calls with an unknown outcome are not in the rate. */
+export const answeredSub = (s: { answered: number; missed: number }) =>
+  s.answered + s.missed === 0 ? "no calls with a known outcome" : `${s.answered} of ${s.answered + s.missed} calls answered`;
+
 export function Rate({ value }: { value: number | null }) {
   if (value === null || value === undefined)
     return (

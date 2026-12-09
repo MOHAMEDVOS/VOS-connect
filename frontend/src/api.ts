@@ -204,8 +204,14 @@ export interface Summary {
   qualified: number;
   calls: number;
   texts: number;
+  answered: number;
+  missed: number;
   response_rate: number | null;
   qualified_rate: number | null;
+  /** answered / (answered + missed); calls with an unknown outcome are left out */
+  answer_rate: number | null;
+  /** answered calls only */
+  avg_call_seconds: number | null;
 }
 
 export interface CampaignStat {
@@ -219,8 +225,12 @@ export interface CampaignStat {
   lost: number;
   calls: number;
   texts: number;
+  answered: number;
+  missed: number;
   response_rate: number | null;
   qualified_rate: number | null;
+  answer_rate: number | null;
+  avg_call_seconds: number | null;
 }
 
 export interface TrackingNumber {
