@@ -709,7 +709,7 @@ from app.services import transcription, twilio_client
 # download; routes, background job, database and row-level security run for real.
 SECRET = "SECRET-TRANSCRIPT-TEXT"
 calls = {"aai": 0, "groq": 0}
-mode = {"fail": False, "intent": "interested", "text": f"Speaker A: hello\nSpeaker B: {SECRET}"}
+mode = {"fail": False, "bad_json": False, "intent": "interested", "text": f"Speaker A: hello\nSpeaker B: {SECRET}"}
 
 async def fake_fetch(url):
     return types.SimpleNamespace(status_code=200, content=b"audio")
@@ -720,6 +720,8 @@ async def fake_aai(audio):
     return mode["text"]
 async def fake_groq(text):
     calls["groq"] += 1
+    if mode["bad_json"]:
+        raise ValueError("bad json")
     return {"summary": "Homeowner wants an offer.", "intent": mode["intent"]}
 
 _orig = (twilio_client.fetch_recording, transcription._assemblyai_transcribe, transcription._groq_summarize)
@@ -821,6 +823,94 @@ client.post(f"/api/recordings/{c5}/transcribe", headers=hdr)
 d = client.get(f"/api/recordings/{c5}/transcript", headers=hdr).json()["data"]
 check("a silent recording is saved as 'no speech' without paying for a summary",
       d["status"] == "completed" and "No speech" in d["summary"] and calls["groq"] == groq_before, d)
+
+# Lead status set by the call transcript. A status a person chose is never
+# overwritten; a status the AI set can be replaced by a later call.
+import uuid
+mode["text"] = f"Speaker A: hello\nSpeaker B: {SECRET}"   # the silent-recording check above left it empty
+user_id = psql_value(f"SELECT id FROM users WHERE tenant_id='{TENANT_A}' LIMIT 1")
+
+def new_lead_call(status="new", user=None, lead_id=None):
+    _n[0] += 1
+    if lead_id is None:
+        lead_id = str(uuid.uuid4())
+        psql(f"""INSERT INTO leads (id,tenant_id,campaign_id,phone_e164,first_contact_at,last_contact_at,status)
+                 VALUES ('{lead_id}','{TENANT_A}','{CAMP_E}','+1555600{_n[0]:04d}','2026-05-01 12:00+00',
+                         '2026-05-01 12:00+00','{status}')""")
+        if user:
+            psql(f"""INSERT INTO lead_status_events (tenant_id,lead_id,from_status,to_status,changed_by)
+                     VALUES ('{TENANT_A}','{lead_id}','new','{status}','{user}')""")
+    psql(f"""INSERT INTO contacts (tenant_id,lead_id,campaign_id,kind,direction,occurred_at,duration_seconds,
+             recording_url,was_answered,provider,provider_event_id)
+             VALUES ('{TENANT_A}','{lead_id}','{CAMP_E}','call','inbound',now(),60,
+                     'https://api.twilio.com/rec/RE_p6',true,'test','p6-{_n[0]}')""")
+    return lead_id, psql_value(f"SELECT id FROM contacts WHERE provider_event_id='p6-{_n[0]}'")
+
+def lead_status(lead):
+    return psql_value(f"SELECT status FROM leads WHERE id='{lead}'")
+
+def status_event_count(lead):
+    return int(psql_value(f"SELECT count(*) FROM lead_status_events WHERE lead_id='{lead}'"))
+
+def transcribe_as(contact, intent):
+    mode["intent"] = intent
+    return client.post(f"/api/recordings/{contact}/transcribe", headers=hdr)
+
+lead1, k1 = new_lead_call()
+transcribe_as(k1, "interested")
+check("interested call sets the lead to interested", lead_status(lead1) == "interested", lead_status(lead1))
+check("and records an AI status event", psql_value(
+    f"SELECT count(*) FROM lead_status_events WHERE lead_id='{lead1}' AND to_status='interested' "
+    f"AND changed_by IS NULL AND note = 'Set by AI after call transcript'") == "1")
+
+for intent, expected in {"not_interested": "not interested", "callback_requested": "needs follow-up",
+                         "unclear": "needs manual review", "wrong_number": "needs manual review"}.items():
+    lead_i, k_i = new_lead_call()
+    transcribe_as(k_i, intent)
+    check(f"{intent} call sets the lead to {expected}", lead_status(lead_i) == expected, lead_status(lead_i))
+
+lead3, k3 = new_lead_call(status="not interested", user=user_id)
+before3 = status_event_count(lead3)
+transcribe_as(k3, "interested")
+check("a status a person chose is never overwritten", lead_status(lead3) == "not interested", lead_status(lead3))
+check("and no event is written for it", status_event_count(lead3) == before3)
+
+_, k4 = new_lead_call(lead_id=lead1)
+transcribe_as(k4, "callback_requested")
+check("a status set by AI can be updated by a later call", lead_status(lead1) == "needs follow-up", lead_status(lead1))
+
+lead5, k5 = new_lead_call(status="interested")
+psql(f"""INSERT INTO lead_status_events (tenant_id,lead_id,from_status,to_status,note)
+         VALUES ('{TENANT_A}','{lead5}','new','interested','manual note')""")
+transcribe_as(k5, "not_interested")
+check("a deleted person's status is not mistaken for the AI's", lead_status(lead5) == "interested", lead_status(lead5))
+
+lead6, k6 = new_lead_call(); mode["fail"] = True
+transcribe_as(k6, "interested")
+check("a failed job sends a new lead to manual review", lead_status(lead6) == "needs manual review", lead_status(lead6))
+check("and the transcript is saved as failed", psql_value(f"SELECT status FROM call_transcripts WHERE contact_id='{k6}'") == "failed")
+mode["fail"] = False
+
+lead7, k7 = new_lead_call(); mode["bad_json"] = True
+transcribe_as(k7, "interested")
+check("broken Groq output sends the lead to manual review", lead_status(lead7) == "needs manual review", lead_status(lead7))
+mode["bad_json"] = False
+
+lead8, k8 = new_lead_call(); mode["text"] = ""
+transcribe_as(k8, "interested")
+check("a silent recording leaves the lead as new", lead_status(lead8) == "new" and status_event_count(lead8) == 0, lead_status(lead8))
+mode["text"] = f"Speaker A: hello\nSpeaker B: {SECRET}"
+
+lead9, k9 = new_lead_call()
+transcribe_as(k9, "interested")
+events9 = status_event_count(lead9)
+_, k9b = new_lead_call(lead_id=lead9)
+transcribe_as(k9b, "interested")
+check("a lead already at the target status gets no duplicate event", status_event_count(lead9) == events9 == 1,
+      status_event_count(lead9))
+
+psql("DELETE FROM contacts WHERE provider_event_id LIKE 'p6-%'")
+psql("DELETE FROM leads WHERE phone_e164 LIKE '+1555600%'")   # later sections count leads by status
 
 check("transcript text and provider messages never appeared in any log line",
       not any(SECRET in line for line in cap.lines), [l for l in cap.lines if SECRET in l][:2])
