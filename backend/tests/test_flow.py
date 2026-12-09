@@ -425,53 +425,40 @@ check("recording contact actually gone from the DB", " 0" in out.stdout, out.std
 out = psql(f"SELECT count(*) FROM contacts WHERE id='{sms_row}'")
 check("sms contact still exists in the DB", " 1" in out.stdout, out.stdout)
 
-print("\n21. Label CRUD")
-r = client.get("/api/labels", headers=hdr)
-check("labels list starts empty", r.status_code == 200 and r.json()["data"] == [], r.json())
+print("\n21. Custom lead statuses: CRUD and the in-use delete guard")
+r = client.get("/api/lead-statuses", headers=hdr)
+check("statuses list starts empty", r.status_code == 200 and r.json()["data"] == [], r.json())
 
-r = client.post("/api/labels", headers=hdr, json={"name": "VIP", "color": "#2563eb"})
-check("creating a label succeeds", r.status_code == 201, r.json())
-label_id = r.json()["data"]["id"]
+r = client.post("/api/lead-statuses", headers=hdr, json={"name": "Not interested", "color": "#64748b"})
+check("creating a custom status succeeds", r.status_code == 201, r.json())
+status_id = r.json()["data"]["id"]
 
-r = client.post("/api/labels", headers=hdr, json={"name": "vip", "color": "#0f9d58"})
-check("duplicate label name (any case) is rejected", r.status_code == 400, r.json())
+r = client.post("/api/lead-statuses", headers=hdr, json={"name": "not interested", "color": "#2563eb"})
+check("duplicate status name (any case) is rejected", r.status_code == 400, r.json())
 
-r = client.post("/api/labels", headers=hdr, json={"name": "Bad", "color": "#000000"})
+r = client.post("/api/lead-statuses", headers=hdr, json={"name": "Bad", "color": "#000000"})
 check("a color outside the fixed palette is rejected", r.status_code == 422, r.json())
 
-r = client.delete(f"/api/labels/{label_id}", headers=hdr)
-check("deleting a label succeeds", r.status_code == 200, r.json())
-
-r = client.get("/api/labels", headers=hdr)
-check("deleted label is gone", r.json()["data"] == [], r.json())
-
-print("\n22. Attaching labels to a lead")
-r = client.post("/api/labels", headers=hdr, json={"name": "Needs callback", "color": "#d97706"})
-label_id = r.json()["data"]["id"]
 lead_id = psql_value("SELECT id FROM leads LIMIT 1")
+r = client.patch(f"/api/leads/{lead_id}/status", headers=hdr, json={"status": "Not interested"})
+check("a lead can be set to a custom status", r.status_code == 200 and r.json()["data"]["status"] == "Not interested", r.json())
 
-r = client.put(f"/api/leads/{lead_id}/labels", headers=hdr, json={"label_ids": [label_id]})
-check("attaching a label to a lead succeeds", r.status_code == 200, r.json())
+r = client.delete(f"/api/lead-statuses/{status_id}", headers=hdr)
+check("deleting a status still assigned to a lead is blocked", r.status_code == 400, r.json())
 
-r = client.get("/api/leads", headers=hdr)
-row = next(x for x in r.json()["data"] if x["id"] == lead_id)
-check("the lead's labels show up in the list", row["labels"] == [{"id": label_id, "name": "Needs callback", "color": "#d97706"}], row)
+r = client.patch(f"/api/leads/{lead_id}/status", headers=hdr, json={"status": "qualified"})
+check("moved back to a built-in status", r.status_code == 200, r.json())
 
-r = client.put(f"/api/leads/{lead_id}/labels", headers=hdr, json={"label_ids": []})
-check("clearing a lead's labels succeeds", r.status_code == 200, r.json())
+r = client.delete(f"/api/lead-statuses/{status_id}", headers=hdr)
+check("deleting an unused status now succeeds", r.status_code == 200, r.json())
 
-other_tenant_label = "00000000-0000-0000-0000-000000000000"
-r = client.put(f"/api/leads/{lead_id}/labels", headers=hdr, json={"label_ids": [other_tenant_label]})
-check("an unknown/foreign label id is rejected", r.status_code == 400, r.json())
+r = client.get("/api/lead-statuses", headers=hdr)
+check("deleted status is gone", r.json()["data"] == [], r.json())
 
-r = client.put(f"/api/leads/{lead_id}/labels", headers=hdr, json={"label_ids": [label_id]})
-r = client.delete(f"/api/labels/{label_id}", headers=hdr)
-check("deleting a label that's attached to a lead still succeeds", r.status_code == 200, r.json())
-r = client.get("/api/leads", headers=hdr)
-row = next(x for x in r.json()["data"] if x["id"] == lead_id)
-check("the deleted label's attachment is gone too, not orphaned", row["labels"] == [], row)
+r = client.patch(f"/api/leads/{lead_id}/status", headers=hdr, json={"status": "Not a real status"})
+check("setting a lead to an unknown status is rejected", r.status_code == 400, r.json())
 
-print("\n23. Call History: filters, kind/labels on every row, non-recording contacts included")
+print("\n22. Call History: filters, kind on every row, non-recording contacts included")
 r = client.get("/api/recordings", headers=hdr)
 before = len(r.json()["data"])
 
@@ -487,7 +474,7 @@ check("a date range with no matches returns an empty list, not an error", r.stat
 r = client.get("/api/recordings", headers=hdr)
 check("recordings now include contacts with no recording_url", len(r.json()["data"]) >= before, r.json())
 row = r.json()["data"][0]
-check("each row carries kind and labels", "kind" in row and "labels" in row, row)
+check("each row carries kind", "kind" in row, row)
 
 
 client.__exit__(None, None, None)

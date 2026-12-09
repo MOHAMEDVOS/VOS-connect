@@ -13,7 +13,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from app.db import tenant_tx
 from app.models.schemas import BulkDeleteRequest
-from app.routers.labels import fetch_labels_by_lead
 from app.services import twilio_client
 from app.services.auth_dep import CurrentUser, current_user, require_admin
 from app.services.responses import deleted_and_skipped, ok
@@ -75,7 +74,6 @@ async def list_recordings(
             """,
             *args,
         )
-        labels_by_lead = await fetch_labels_by_lead(conn, [r["lead_id"] for r in rows])
 
     out = []
     for r in rows:
@@ -83,7 +81,6 @@ async def list_recordings(
         has_recording = d.pop("recording_url") is not None
         if has_recording:
             d["audio_url"] = audio_url(d["id"])
-        d["labels"] = labels_by_lead.get(d["lead_id"], [])
         out.append(d)
     return ok(out)
 

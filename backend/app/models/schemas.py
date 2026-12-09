@@ -60,7 +60,7 @@ class CampaignUpdate(BaseModel):
 
 # ---------------------------------------------------------------- leads
 class LeadStatusUpdate(BaseModel):
-    status: str = Field(pattern="^(new|qualified|lost)$")
+    status: str = Field(min_length=1, max_length=40)
     note: str | None = None
 
 
@@ -89,17 +89,15 @@ class BulkDeleteRequest(BaseModel):
     ids: list[UUID] = Field(min_length=1, max_length=500)
 
 
-# ---------------------------------------------------------------- labels
-LABEL_COLORS = (
+# ---------------------------------------------------------------- lead statuses
+STATUS_COLORS = (
     "#2563eb", "#0f9d58", "#d97706", "#dc2626",
     "#7c3aed", "#0891b2", "#db2777", "#64748b",
 )
 
+BUILTIN_STATUSES = ("new", "qualified", "lost")
 
-class LabelCreate(BaseModel):
+
+class LeadStatusCreate(BaseModel):
     name: str = Field(min_length=1, max_length=40)
-    color: str = Field(pattern="^(" + "|".join(re.escape(c) for c in LABEL_COLORS) + ")$")
-
-
-class LeadLabelsUpdate(BaseModel):
-    label_ids: list[UUID] = Field(default_factory=list, max_length=50)
+    color: str = Field(pattern="^(" + "|".join(re.escape(c) for c in STATUS_COLORS) + ")$")

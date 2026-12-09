@@ -3,8 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.db import tenant_tx
-from app.models.schemas import BulkDeleteRequest, LeadLabelsUpdate, LeadStatusUpdate
-from app.routers.labels import fetch_labels_by_lead
+from app.models.schemas import BUILTIN_STATUSES, BulkDeleteRequest, LeadStatusUpdate
 from app.routers.recordings import audio_url
 from app.services.auth_dep import CurrentUser, current_user, require_admin
 from app.services.responses import deleted_and_skipped, ok
@@ -48,8 +47,7 @@ async def list_leads(
             """,
             *args,
         )
-        labels_by_lead = await fetch_labels_by_lead(conn, [r["id"] for r in rows])
-        return ok([dict(r) | {"labels": labels_by_lead.get(r["id"], [])} for r in rows])
+    return ok([dict(r) for r in rows])
 
 
 @router.get("/{lead_id}")
@@ -110,6 +108,13 @@ async def update_status(
         if previous is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead not found")
 
+        if payload.status not in BUILTIN_STATUSES:
+            known = await conn.fetchval(
+                "SELECT 1 FROM lead_statuses WHERE name = $1", payload.status
+            )
+            if not known:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, f'Unknown status "{payload.status}"')
+
         row = await conn.fetchrow(
             """
             UPDATE leads SET status = $2, status_note = $3,
@@ -128,31 +133,6 @@ async def update_status(
             user.tenant_id, lead_id, previous, payload.status, payload.note, user.id,
         )
     return ok(dict(row))
-
-
-@router.put("/{lead_id}/labels")
-async def set_lead_labels(
-    lead_id: UUID, payload: LeadLabelsUpdate, user: CurrentUser = Depends(current_user)
-):
-    async with tenant_tx(user.tenant_id) as conn:
-        exists = await conn.fetchval("SELECT 1 FROM leads WHERE id = $1", lead_id)
-        if not exists:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead not found")
-
-        if payload.label_ids:
-            valid = await conn.fetch(
-                "SELECT id FROM labels WHERE id = ANY($1::uuid[])", payload.label_ids
-            )
-            if len(valid) != len(set(payload.label_ids)):
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, "One or more labels not found")
-
-        await conn.execute("DELETE FROM lead_labels WHERE lead_id = $1", lead_id)
-        if payload.label_ids:
-            await conn.executemany(
-                "INSERT INTO lead_labels (tenant_id, lead_id, label_id) VALUES ($1,$2,$3)",
-                [(user.tenant_id, lead_id, lid) for lid in payload.label_ids],
-            )
-    return ok({"label_ids": payload.label_ids})
 
 
 @router.post("/bulk-delete")
