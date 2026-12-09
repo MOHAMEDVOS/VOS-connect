@@ -6,7 +6,7 @@ app instead of shipping those credentials to the browser.
 
 import asyncio
 import logging
-from datetime import date
+from datetime import date, timedelta
 from uuid import UUID
 
 import httpx
@@ -137,11 +137,13 @@ async def export_recordings(
         )
 
     columns = [
-        Column("When", "datetime"), Column("Homeowner", "phone"), Column("Campaign", "text"),
-        Column("Type", "text"), Column("Duration", "text"), Column("Answered", "flag_ok"), Column("Status", "status"),
+        Column("First Contact", "datetime"), Column("Last Contact", "datetime"), Column("Phone", "phone"),
+        Column("Campaign", "text"), Column("Type", "text"), Column("Duration", "text"),
+        Column("Answered", "flag_ok"), Column("Status", "status"),
     ]
     data_rows = [
-        [r["occurred_at"], r["phone_e164"], r["campaign_name"], r["kind"].upper(),
+        [r["occurred_at"], r["occurred_at"] + timedelta(seconds=r["duration_seconds"] or 0),
+         r["phone_e164"], r["campaign_name"], r["kind"].upper(),
          _fmt_duration(r["duration_seconds"]), r["was_answered"], r["lead_status"]]
         for r in rows
     ]
