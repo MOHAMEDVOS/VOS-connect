@@ -1,9 +1,7 @@
-import { Fragment, useMemo, useState, type MouseEvent } from "react";
-import { Link } from "react-router-dom";
-import { api, errorMessage, transcriptOf, type LeadStatus } from "../api";
+import { useMemo, useState } from "react";
+import { api, errorMessage, type LeadStatus } from "../api";
 import { useAuth } from "../auth";
-import AudioPlayer from "../components/AudioPlayer";
-import { TranscriptCells } from "../components/TranscriptPanel";
+import CallRow from "../components/CallRow";
 import { useBulkDelete } from "../hooks/useBulkDelete";
 import { useConfirm } from "../hooks/useConfirm";
 import { useDebounced } from "../hooks/useDebounced";
@@ -18,9 +16,10 @@ import SearchInput from "../components/ui/SearchInput";
 import Select from "../components/ui/Select";
 import SheetsExportButton from "../components/ui/SheetsExportButton";
 import StatusPicker from "../components/ui/StatusPicker";
-import {
-  Card, Empty, ErrorNote, Spinner, SuccessNote, Cell, Th, fmtDuration, fmtPhone, fmtWhen,
-} from "../components/ui";
+import { Card, Empty, ErrorNote, Spinner, SuccessNote } from "../components/ui";
+
+const HEAD =
+  "sticky top-0 z-30 border-b border-b-subtle bg-surface-card px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-t-secondary whitespace-nowrap";
 
 export default function Recordings() {
   const { user } = useAuth();
@@ -77,11 +76,13 @@ export default function Recordings() {
   if (loadError) return <div><ErrorNote message={loadError} /></div>;
 
   return (
-    <div className="flex flex-col gap-8">
-      <h1 className="text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">Call History</h1>
-      <p className="text-[14px] text-t-muted font-medium tracking-tight">
-        Every call and text, across every campaign. Playback is authenticated — links are not shareable.
-      </p>
+    <div className="flex flex-col gap-5">
+      <div>
+        <h1 className="text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">Call History</h1>
+        <p className="mt-3 text-[14px] text-t-muted font-medium tracking-tight">
+          Every call and text, across every campaign. Playback is authenticated — links are not shareable.
+        </p>
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -110,14 +111,7 @@ export default function Recordings() {
 
         <div className="flex items-center gap-3">
           <SheetsExportButton onClick={sheet.run} exporting={sheet.exporting} />
-          {rows && rows.length > 0 && (
-            <button
-              onClick={toggleAll}
-              className="text-[13px] font-medium text-t-secondary hover:text-t-primary transition-colors"
-            >
-              {allSelected ? "Clear all" : "Select all"}
-            </button>
-          )}
+          {rows && <span className="tabular text-[13px] text-t-secondary">{rows.length} {rows.length === 1 ? "item" : "items"}</span>}
           <BulkActionBar
             count={selected.size}
             onClear={clear}
@@ -142,74 +136,54 @@ export default function Recordings() {
             hint="Try widening the filters above."
           />
         ) : (
-          <div className="max-h-[65vh] overflow-auto">
-            <table className="w-full border-collapse">
+          <div className="max-h-[68vh] overflow-auto">
+            <table className="w-full table-fixed border-collapse text-t-primary">
+              <colgroup>
+                <col className="w-10" />
+                <col className="w-[140px]" />
+                <col className="w-[230px]" />
+                <col className="w-[150px]" />
+                <col className="w-[170px]" />
+                <col className="w-[72px]" />
+                <col />
+                <col className="w-[110px]" />
+                <col className="w-[160px]" />
+                <col className="w-10" />
+              </colgroup>
               <thead>
                 <tr>
-                  <Th>When</Th>
-                  <Th>Homeowner</Th>
-                  <Th>Call</Th>
-                  <Th>Status</Th>
-                  <Th>Recording</Th>
-                  <Th>AI review</Th>
-                  <Th>Transcript</Th>
-                  <Th>Campaign</Th>
+                  <th className={HEAD}>
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={toggleAll}
+                      aria-label="Select all calls"
+                      className="h-4 w-4 cursor-pointer"
+                    />
+                  </th>
+                  <th className={HEAD}>Date &amp; time</th>
+                  <th className={HEAD}>Caller</th>
+                  <th className={HEAD}>Outcome</th>
+                  <th className={HEAD}>Lead status</th>
+                  <th className={HEAD}>Recording</th>
+                  <th className={HEAD}>AI summary</th>
+                  <th className={HEAD}>Transcript</th>
+                  <th className={HEAD}>Campaign</th>
+                  <th className={HEAD} aria-label="Details" />
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => {
-                  const stop = (e: MouseEvent) => e.stopPropagation();
-                  return (
-                    <Fragment key={r.id}>
-                      <tr
-                        onClick={() => toggle(r.id)}
-                        className={`cursor-pointer border-b border-b-subtle transition-colors hover:bg-[var(--hover-overlay)] ${
-                          selected.has(r.id) ? "bg-[var(--accent-muted)]" : ""
-                        }`}
-                      >
-                        <Cell className="whitespace-nowrap tabular text-t-secondary">
-                          {fmtWhen(r.occurred_at).split(", ").map((part) => <div key={part}>{part}</div>)}
-                        </Cell>
-                        <Cell className="whitespace-nowrap" onClick={stop}>
-                          <Link to={`/leads/${r.lead_id}`} className="block text-[14px] font-semibold text-t-primary hover:underline">
-                            {r.caller_name || fmtPhone(r.phone_e164)}
-                          </Link>
-                          {r.caller_name && (
-                            <span className="tabular text-[12px] text-t-secondary">{fmtPhone(r.phone_e164)}</span>
-                          )}
-                        </Cell>
-                        <Cell className="whitespace-nowrap">
-                          {r.kind === "call" ? (
-                            <>
-                              <div className="tabular text-[14px] font-medium">{fmtDuration(r.duration_seconds)}</div>
-                              <div className="text-[12px] text-t-secondary">
-                                {r.was_answered === null ? "unknown" : r.was_answered ? "answered" : "missed"}
-                              </div>
-                            </>
-                          ) : (
-                            <span className="text-t-secondary">Text</span>
-                          )}
-                        </Cell>
-                        <Cell onClick={stop} className="whitespace-nowrap">
-                          <StatusPicker value={r.lead_status} statuses={statuses} onChange={(s) => changeStatus(r.lead_id, s)} />
-                        </Cell>
-                        <Cell onClick={stop} className="whitespace-nowrap">
-                          {r.audio_url ? <AudioPlayer url={r.audio_url} /> : <span className="text-t-secondary">—</span>}
-                        </Cell>
-                        {r.audio_url ? (
-                          <TranscriptCells contactId={r.id} initial={transcriptOf(r)} canTranscribe={user?.role !== "member"}
-                            audioUrl={r.audio_url} stop={stop} />
-                        ) : (
-                          <>
-                            <Cell><span className="text-t-secondary">—</span></Cell>
-                            <Cell><span className="text-t-secondary">—</span></Cell>
-                          </>
-                        )}
-                        <Cell className="max-w-[150px] truncate text-t-secondary" title={r.campaign_name}>{r.campaign_name}</Cell>
-                      </tr>
-                    </Fragment>
-                  );
-                })}
+                {rows.map((r) => (
+                  <CallRow
+                    key={r.id}
+                    call={r}
+                    statuses={statuses}
+                    canTranscribe={user?.role !== "member"}
+                    selected={selected.has(r.id)}
+                    onToggle={() => toggle(r.id)}
+                    onStatus={(s) => changeStatus(r.lead_id, s)}
+                  />
+                ))}
               </tbody>
             </table>
           </div>

@@ -1,12 +1,9 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, type Intent, type TranscriptInfo } from "../api";
 import { useAudioElement } from "../lib/audioRegistry";
-import { Cell } from "./ui";
 import TranscriptBox from "./TranscriptBox";
-import TranscriptText from "./TranscriptText";
 
-const INTENT_LABEL: Record<Intent, string> = {
+export const INTENT_LABEL: Record<Intent, string> = {
   interested: "Interested",
   not_interested: "Not interested",
   wrong_number: "Wrong number",
@@ -17,7 +14,7 @@ const INTENT_LABEL: Record<Intent, string> = {
 const LINK = "text-[12px] font-medium text-t-secondary hover:text-t-primary hover:underline disabled:opacity-50";
 
 /** One call's transcript state: loads what the list had, polls while a job runs, starts a job. */
-function useTranscriptState(contactId: string, initial: TranscriptInfo | null) {
+export function useTranscriptState(contactId: string, initial: TranscriptInfo | null) {
   const [info, setInfo] = useState<TranscriptInfo | null>(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,53 +65,6 @@ function AiReview({ info }: { info: TranscriptInfo | null }): ReactNode {
     );
   }
   return <span className="text-t-secondary">—</span>;
-}
-
-/** Table cells for one call: the AI review, then the full transcript shown straight away. */
-export function TranscriptCells({
-  contactId,
-  initial,
-  canTranscribe,
-  audioUrl,
-  stop,
-}: {
-  contactId: string;
-  initial: TranscriptInfo | null;
-  canTranscribe: boolean;
-  audioUrl: string;
-  stop: (e: MouseEvent) => void;
-}) {
-  const { info, busy, error, processing, start } = useTranscriptState(contactId, initial);
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <>
-      <Cell className="min-w-[240px] max-w-[320px]" onClick={stop}>
-        <AiReview info={info} />
-      </Cell>
-      <Cell onClick={stop} className="min-w-[160px] align-top">
-        {info?.status === "completed" && (
-          <div className="w-[460px] max-w-full">
-            <TranscriptText contactId={contactId} audioUrl={audioUrl}
-              maxHeight={expanded ? "max-h-none" : "max-h-[72px]"} />
-            <button
-              onClick={() => setExpanded(!expanded)}
-              aria-label={expanded ? "Collapse transcript" : "Expand transcript"}
-              aria-expanded={expanded}
-              className="mt-1 flex w-full justify-center text-t-secondary hover:text-t-primary"
-            >
-              <ChevronDown size={16} className={`transition-transform ${expanded ? "rotate-180" : ""}`} />
-            </button>
-          </div>
-        )}
-        {!processing && (!info || info.status === "failed") && canTranscribe && (
-          <button onClick={start} disabled={busy} className={LINK}>
-            {busy ? "Starting…" : info ? "Try again" : "Transcribe"}
-          </button>
-        )}
-        {error && <p className="text-[var(--semantic-error)]">{error}</p>}
-      </Cell>
-    </>
-  );
 }
 
 /** Per-call transcript for the lead page: review, button, then the text under it. */
