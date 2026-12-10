@@ -75,7 +75,7 @@ async def _fetch(tenant_id: UUID, filters: RecordingFilters, limit: int, offset:
                    c.recording_url, c.lead_id, l.phone_e164, l.status AS lead_status,
                    c.campaign_id, ca.name AS campaign_name,
                    n.phone_e164 AS tracking_number,
-                   t.status AS transcript_status, t.summary, t.intent
+                   t.status AS transcript_status, t.summary, t.intent, t.caller_name
             FROM contacts c
             JOIN leads l      ON l.id = c.lead_id
             JOIN campaigns ca ON ca.id = c.campaign_id

@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage, transcriptOf, type LeadStatus } from "../api";
 import { useAuth } from "../auth";
 import AudioPlayer from "../components/AudioPlayer";
-import TranscriptPanel from "../components/TranscriptPanel";
+import { TranscriptCells } from "../components/TranscriptPanel";
+import TranscriptText from "../components/TranscriptText";
 import { useBulkDelete } from "../hooks/useBulkDelete";
 import { useConfirm } from "../hooks/useConfirm";
 import { useDebounced } from "../hooks/useDebounced";
@@ -31,6 +32,7 @@ export default function Recordings() {
   const [kind, setKind] = useState("");
   const [range, setRange] = useState<Range>(ALL_TIME);
   const [search, setSearch] = useState("");
+  const [readingId, setReadingId] = useState<string | null>(null);
   const q = useDebounced(search.trim());
   const [mutationError, setMutationError] = useState<string | null>(null);
 
@@ -148,61 +150,76 @@ export default function Recordings() {
                 <tr>
                   <Th>When</Th>
                   <Th>Homeowner</Th>
-                  <Th>Campaign</Th>
                   <Th>Call</Th>
                   <Th>Status</Th>
                   <Th>Recording</Th>
+                  <Th>AI review</Th>
                   <Th>Transcript</Th>
+                  <Th>Campaign</Th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
-                  <tr
-                    key={r.id}
-                    onClick={() => toggle(r.id)}
-                    className={`cursor-pointer transition-colors hover:bg-[var(--hover-overlay)] ${
-                      selected.has(r.id) ? "bg-[var(--accent-muted)]" : ""
-                    }`}
-                  >
-                    <Td className="whitespace-nowrap text-t-muted">
-                      {fmtWhen(r.occurred_at).split(", ").map((part) => <div key={part}>{part}</div>)}
-                    </Td>
-                    <Td className="whitespace-nowrap">
-                      <Link
-                        to={`/leads/${r.lead_id}`}
-                        onClick={(e) => e.stopPropagation()}
-                        className="tabular font-medium text-t-primary hover:underline"
+                {rows.map((r) => {
+                  const stop = (e: MouseEvent) => e.stopPropagation();
+                  return (
+                    <Fragment key={r.id}>
+                      <tr
+                        onClick={() => toggle(r.id)}
+                        className={`cursor-pointer transition-colors hover:bg-[var(--hover-overlay)] ${
+                          selected.has(r.id) ? "bg-[var(--accent-muted)]" : ""
+                        }`}
                       >
-                        {fmtPhone(r.phone_e164)}
-                      </Link>
-                    </Td>
-                    <Td className="max-w-[120px] truncate text-t-muted" title={r.campaign_name}>{r.campaign_name}</Td>
-                    <Td className="whitespace-nowrap">
-                      {r.kind === "call" ? (
-                        <>
-                          <div className="tabular">{fmtDuration(r.duration_seconds)}</div>
-                          <div className="text-[12px] text-t-muted">
-                            {r.was_answered === null ? "unknown" : r.was_answered ? "answered" : "missed"}
-                          </div>
-                        </>
-                      ) : (
-                        <span className="text-t-muted">Text</span>
+                        <Td className="whitespace-nowrap text-t-muted">
+                          {fmtWhen(r.occurred_at).split(", ").map((part) => <div key={part}>{part}</div>)}
+                        </Td>
+                        <Td className="whitespace-nowrap" onClick={stop}>
+                          <Link to={`/leads/${r.lead_id}`} className="block font-medium text-t-primary hover:underline">
+                            {r.caller_name || fmtPhone(r.phone_e164)}
+                          </Link>
+                          {r.caller_name && (
+                            <span className="tabular text-[12px] text-t-muted">{fmtPhone(r.phone_e164)}</span>
+                          )}
+                        </Td>
+                        <Td className="whitespace-nowrap">
+                          {r.kind === "call" ? (
+                            <>
+                              <div className="tabular">{fmtDuration(r.duration_seconds)}</div>
+                              <div className="text-[12px] text-t-muted">
+                                {r.was_answered === null ? "unknown" : r.was_answered ? "answered" : "missed"}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-t-muted">Text</span>
+                          )}
+                        </Td>
+                        <Td onClick={stop} className="whitespace-nowrap">
+                          <StatusPicker value={r.lead_status} statuses={statuses} onChange={(s) => changeStatus(r.lead_id, s)} />
+                        </Td>
+                        <Td onClick={stop} className="whitespace-nowrap">
+                          {r.audio_url ? <AudioPlayer url={r.audio_url} /> : <span className="text-t-muted">—</span>}
+                        </Td>
+                        {r.audio_url ? (
+                          <TranscriptCells contactId={r.id} initial={transcriptOf(r)} canTranscribe={user?.role !== "member"}
+                            reading={readingId === r.id} stop={stop}
+                            onReadFull={() => setReadingId(readingId === r.id ? null : r.id)} />
+                        ) : (
+                          <>
+                            <Td><span className="text-t-muted">—</span></Td>
+                            <Td><span className="text-t-muted">—</span></Td>
+                          </>
+                        )}
+                        <Td className="max-w-[140px] truncate text-t-muted" title={r.campaign_name}>{r.campaign_name}</Td>
+                      </tr>
+                      {readingId === r.id && r.audio_url && (
+                        <tr>
+                          <td colSpan={8} className="bg-[var(--surface-soft)] px-6 py-4" onClick={stop}>
+                            <TranscriptText contactId={r.id} audioUrl={r.audio_url} />
+                          </td>
+                        </tr>
                       )}
-                    </Td>
-                    <Td onClick={(e) => e.stopPropagation()} className="whitespace-nowrap">
-                      <StatusPicker value={r.lead_status} statuses={statuses} onChange={(s) => changeStatus(r.lead_id, s)} />
-                    </Td>
-                    <Td onClick={(e) => e.stopPropagation()} className="whitespace-nowrap">
-                      {r.audio_url ? <AudioPlayer url={r.audio_url} /> : <span className="text-t-muted">—</span>}
-                    </Td>
-                    <Td onClick={(e) => e.stopPropagation()} className="min-w-[220px]">
-                      {r.audio_url ? (
-                        <TranscriptPanel contactId={r.id} initial={transcriptOf(r)}
-                          canTranscribe={user?.role !== "member"} audioUrl={r.audio_url} />
-                      ) : <span className="text-t-muted">—</span>}
-                    </Td>
-                  </tr>
-                ))}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -397,6 +397,8 @@ export interface TranscriptFields {
   transcript_status: TranscriptInfo["status"] | null;
   summary: string | null;
   intent: Intent | null;
+  /** The homeowner's name as the AI heard it on the call; shown instead of the phone number. */
+  caller_name?: string | null;
 }
 
 /** null when the call has never been transcribed. */

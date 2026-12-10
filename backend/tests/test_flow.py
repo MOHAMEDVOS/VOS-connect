@@ -1152,20 +1152,21 @@ out = asyncio.run(transcription.summarize("Speaker A: hi"))
 body = _json.loads(seen[0][3])
 check("Groq gets bearer auth, JSON mode and the free-tier model",
       seen[0][2] == "Bearer groq-test" and body["response_format"] == {"type": "json_object"} and body["model"] == "openai/gpt-oss-120b", body)
-check("the summary, intent and status come back parsed", out == ("S.", "wrong_number", "needs manual review"), out)
+check("the summary, intent and status come back parsed", tuple(out)[:3] == ("S.", "wrong_number", "needs manual review") and out.caller_name is None, out)
 _real_groq = transcription._groq_summarize
 _seen_prompt = {}
 _CUSTOM = [("Appointment Set", "the homeowner agreed to a meeting or visit time")]
 def _fake_status(status):
     async def fake(text, custom=()):
         _seen_prompt["system"] = transcription._prompt(custom)
-        return {"summary": "S.", "intent": "callback_requested", "status": status}
+        return {"summary": "S.", "intent": "callback_requested", "status": status, "caller_name": "  Jake Ex  "}
     return fake
 def _run(status):
     transcription._groq_summarize = _fake_status(status)
     return asyncio.run(transcription.summarize("Speaker A: see you Tuesday", _CUSTOM))
-check("the AI picks a custom status when the call matches it", _run("Appointment Set") == ("S.", "callback_requested", "Appointment Set"))
-check("a made-up status falls back to the intent's status", _run("Hot lead!!") == ("S.", "callback_requested", "needs follow-up"))
+check("the AI picks a custom status when the call matches it", tuple(_run("Appointment Set"))[:3] == ("S.", "callback_requested", "Appointment Set"))
+check("a made-up status falls back to the intent's status", tuple(_run("Hot lead!!"))[:3] == ("S.", "callback_requested", "needs follow-up"))
+check("the name the homeowner gives is kept, trimmed", _run("Appointment Set").caller_name == "Jake Ex", _run("Appointment Set"))
 check("the custom status and its description are in the prompt",
       '"Appointment Set": the homeowner agreed to a meeting or visit time' in _seen_prompt["system"], _seen_prompt)
 transcription._groq_summarize = _real_groq

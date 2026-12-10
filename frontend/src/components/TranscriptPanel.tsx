@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { api, errorMessage, type Intent, type TranscriptInfo } from "../api";
 import { useAudioElement } from "../lib/audioRegistry";
+import { Td } from "./ui";
 import TranscriptBox from "./TranscriptBox";
 
 const INTENT_LABEL: Record<Intent, string> = {
@@ -13,26 +14,9 @@ const INTENT_LABEL: Record<Intent, string> = {
 
 const LINK = "text-[12px] font-medium text-t-secondary hover:text-t-primary hover:underline disabled:opacity-50";
 
-/** Per-call transcript: a button (it costs money), then summary + intent, then the text on demand. */
-export default function TranscriptPanel({
-  contactId,
-  initial,
-  canTranscribe,
-  audioUrl,
-  onReadFull,
-  reading = false,
-}: {
-  contactId: string;
-  initial: TranscriptInfo | null;
-  canTranscribe: boolean;
-  /** When set, the full text is shown by the caller (e.g. a row underneath) instead of here. */
-  onReadFull?: () => void;
-  reading?: boolean;
-  audioUrl?: string;
-}) {
+/** One call's transcript state: loads what the list had, polls while a job runs, starts a job. */
+function useTranscriptState(contactId: string, initial: TranscriptInfo | null) {
   const [info, setInfo] = useState<TranscriptInfo | null>(initial);
-  const [detail, setDetail] = useState<TranscriptInfo | null>(null);
-  const audioEl = useAudioElement(audioUrl);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const processing = info?.status === "processing";
@@ -62,43 +46,112 @@ export default function TranscriptPanel({
     }
   }
 
+  return { info, busy, error, processing, start };
+}
+
+/** The AI's read of the call: what it was about, and the intent. */
+function AiReview({ info }: { info: TranscriptInfo | null }): ReactNode {
+  if (info?.status === "processing") return <span className="text-t-muted">Transcribing… 1–2 min</span>;
+  if (info?.status === "failed") return <p className="text-[var(--semantic-error)]">{info.error}</p>;
+  if (info?.status === "completed") {
+    return (
+      <div className="flex max-w-[320px] flex-col gap-1">
+        {info.intent && (
+          <span className="self-start rounded-full bg-[var(--surface-soft)] px-2.5 py-0.5 text-[12px] font-medium text-t-secondary">
+            {INTENT_LABEL[info.intent]}
+          </span>
+        )}
+        <p className="line-clamp-3 text-t-secondary">{info.summary}</p>
+      </div>
+    );
+  }
+  return <span className="text-t-muted">—</span>;
+}
+
+/** Table cells for one call: the AI review, then the transcript button (the text opens in a row below). */
+export function TranscriptCells({
+  contactId,
+  initial,
+  canTranscribe,
+  reading,
+  onReadFull,
+  stop,
+}: {
+  contactId: string;
+  initial: TranscriptInfo | null;
+  canTranscribe: boolean;
+  reading: boolean;
+  onReadFull: () => void;
+  stop: (e: MouseEvent) => void;
+}) {
+  const { info, busy, error, processing, start } = useTranscriptState(contactId, initial);
+  return (
+    <>
+      <Td className="min-w-[220px] max-w-[320px]" onClick={stop}>
+        <AiReview info={info} />
+      </Td>
+      <Td onClick={stop} className="whitespace-nowrap">
+        {info?.status === "completed" && (
+          <button onClick={onReadFull} className={LINK}>
+            {reading ? "Hide transcript" : "Show transcript"}
+          </button>
+        )}
+        {!processing && (!info || info.status === "failed") && canTranscribe && (
+          <button onClick={start} disabled={busy} className={LINK}>
+            {busy ? "Starting…" : info ? "Try again" : "Transcribe"}
+          </button>
+        )}
+        {error && <p className="text-[var(--semantic-error)]">{error}</p>}
+      </Td>
+    </>
+  );
+}
+
+/** Per-call transcript for the lead page: review, button, then the text under it. */
+export default function TranscriptPanel({
+  contactId,
+  initial,
+  canTranscribe,
+  audioUrl,
+}: {
+  contactId: string;
+  initial: TranscriptInfo | null;
+  canTranscribe: boolean;
+  audioUrl?: string;
+}) {
+  const { info, busy, error, start } = useTranscriptState(contactId, initial);
+  const [detail, setDetail] = useState<TranscriptInfo | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const audioEl = useAudioElement(audioUrl);
+
   async function toggleText() {
     if (detail !== null) return setDetail(null);
     try {
       setDetail(await api.transcript(contactId));
     } catch (e) {
-      setError(errorMessage(e, "Could not load the transcript"));
+      setLoadError(errorMessage(e, "Could not load the transcript"));
     }
   }
 
   return (
-    <div className="mt-2 text-[13px]">
-      {processing && <span className="text-t-muted">Transcribing… this can take a minute or two.</span>}
-      {info?.status === "failed" && <p className="text-[var(--semantic-error)]">{info.error}</p>}
+    <div className="mt-2 flex flex-col gap-2 text-[13px]">
+      <AiReview info={info} />
       {(!info || info.status === "failed") && canTranscribe && (
-        <button onClick={start} disabled={busy} className={LINK}>
+        <button onClick={start} disabled={busy} className={`${LINK} self-start`}>
           {busy ? "Starting…" : info ? "Try again" : "Transcribe"}
         </button>
       )}
       {info?.status === "completed" && (
-        <div className="flex flex-col gap-1.5">
-          {info.intent && (
-            <span className="self-start rounded-full bg-[var(--surface-soft)] px-2.5 py-0.5 text-[12px] font-medium text-t-secondary">
-              {INTENT_LABEL[info.intent]}
-            </span>
-          )}
-          <p className={onReadFull ? "line-clamp-2 text-t-secondary" : "max-w-[60ch] text-t-secondary"}>{info.summary}</p>
-          <button onClick={onReadFull ?? toggleText} className={`${LINK} self-start`}>
-            {(onReadFull ? reading : detail !== null) ? "Hide transcript" : "Show transcript"}
-          </button>
-          {!onReadFull && detail !== null && (
-            <div className="max-w-[60ch]">
-              <TranscriptBox words={detail.words} audioEl={audioEl} fallbackText={detail.transcript ?? ""} />
-            </div>
-          )}
+        <button onClick={toggleText} className={`${LINK} self-start`}>
+          {detail === null ? "Show transcript" : "Hide transcript"}
+        </button>
+      )}
+      {detail !== null && (
+        <div className="max-w-[60ch]">
+          <TranscriptBox words={detail.words} audioEl={audioEl} fallbackText={detail.transcript ?? ""} />
         </div>
       )}
-      {error && <p className="mt-1 text-[var(--semantic-error)]">{error}</p>}
+      {(error || loadError) && <p className="text-[var(--semantic-error)]">{error || loadError}</p>}
     </div>
   );
 }
