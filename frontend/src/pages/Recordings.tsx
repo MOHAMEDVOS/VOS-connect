@@ -137,7 +137,7 @@ export default function Recordings() {
           />
         ) : (
           <div className="max-h-[68vh] overflow-auto">
-            <table className="w-full table-fixed border-collapse text-t-primary">
+            <table className="w-full min-w-[1480px] table-fixed border-collapse text-t-primary">
               <colgroup>
                 <col className="w-10" />
                 <col className="w-[140px]" />
