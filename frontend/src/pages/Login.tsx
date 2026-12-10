@@ -145,9 +145,6 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [buttonReady, setButtonReady] = useState(false);
-  const [reducedMotion] = useState(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
 
   const cardRef = useRef<HTMLDivElement>(null);
   const accentBarRef = useRef<HTMLDivElement>(null);
@@ -157,7 +154,6 @@ export default function Login() {
   const authSectionRef = useRef<HTMLDivElement>(null);
   const glowRingRef = useRef<HTMLDivElement>(null);
   const googleButtonRef = useRef<HTMLDivElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     api
@@ -165,12 +161,6 @@ export default function Login() {
       .then((c) => setClientId(c.google_client_id || ""))
       .catch(() => setError("Could not reach the server"));
   }, []);
-
-  // Some browsers ignore attribute-only autoplay even when muted.
-  useEffect(() => {
-    if (reducedMotion) return;
-    videoRef.current?.play().catch(() => {});
-  }, [reducedMotion]);
 
   /* ── Entrance timeline ──
      Everything below starts at opacity:0, so the animation is the only thing
@@ -316,17 +306,7 @@ export default function Login() {
 
   return (
     <div className="relative flex flex-col min-h-screen items-center justify-center bg-[#050b18] selection:bg-accent/30 selection:text-white overflow-hidden p-6">
-      {/* Owned local asset (public/video); no autoplay under reduced motion. */}
-      <video
-        ref={videoRef}
-        className="fixed inset-0 z-0 w-full h-full object-cover pointer-events-none"
-        autoPlay={!reducedMotion}
-        loop
-        muted
-        playsInline
-        preload="auto"
-        src="/video/blue-light-tunnel.mp4"
-      />
+      <div className="login-bg fixed inset-0 z-0 pointer-events-none" />
 
       <div className="fixed inset-0 z-[1] pointer-events-none bg-[#050b18]/35" />
 
@@ -553,6 +533,18 @@ export default function Login() {
           to   { transform: translate(-50px,60px); }
         }
 
+        .login-bg {
+          background:
+            radial-gradient(ellipse 60% 60% at 20% 15%, rgba(37,99,235,0.30), transparent 60%),
+            radial-gradient(ellipse 50% 50% at 85% 85%, rgba(96,165,250,0.18), transparent 65%),
+            #050b18;
+          background-size: 150% 150%;
+          animation: login-bg-drift 32s ease-in-out infinite alternate;
+        }
+        @keyframes login-bg-drift {
+          from { background-position: 0% 0%; }
+          to   { background-position: 100% 100%; }
+        }
         .dot-grid {
           background-image: radial-gradient(circle, rgba(255,255,255,0.10) 1px, transparent 1px);
           background-size: 22px 22px;
@@ -582,7 +574,7 @@ export default function Login() {
 
         *:focus-visible { outline: 1px solid white !important; outline-offset: 4px !important; }
         @media (prefers-reduced-motion: reduce) {
-          .aurora-a, .aurora-b, .aurora-c, .dot-grid, .particle { animation: none; }
+          .aurora-a, .aurora-b, .aurora-c, .dot-grid, .particle, .login-bg { animation: none; }
         }
       `,
         }}
