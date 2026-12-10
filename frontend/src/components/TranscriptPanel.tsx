@@ -1,4 +1,5 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { api, errorMessage, type Intent, type TranscriptInfo } from "../api";
 import { useAudioElement } from "../lib/audioRegistry";
 import { Cell } from "./ui";
@@ -94,9 +95,14 @@ export function TranscriptCells({
         {info?.status === "completed" && (
           <div className="w-[460px] max-w-full">
             <TranscriptText contactId={contactId} audioUrl={audioUrl}
-              maxHeight={expanded ? "max-h-none" : "max-h-[150px]"} />
-            <button onClick={() => setExpanded(!expanded)} className={`${LINK} mt-1`}>
-              {expanded ? "Collapse" : "Expand full transcript"}
+              maxHeight={expanded ? "max-h-none" : "max-h-[72px]"} />
+            <button
+              onClick={() => setExpanded(!expanded)}
+              aria-label={expanded ? "Collapse transcript" : "Expand transcript"}
+              aria-expanded={expanded}
+              className="mt-1 flex w-full justify-center text-t-secondary hover:text-t-primary"
+            >
+              <ChevronDown size={16} className={`transition-transform ${expanded ? "rotate-180" : ""}`} />
             </button>
           </div>
         )}
