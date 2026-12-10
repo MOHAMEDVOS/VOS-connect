@@ -14,10 +14,12 @@ from app.config import get_settings
 from app.services import ingest, transcription
 from app.services.phone import to_e164
 from app.services.signatures import verify_twilio
-from app.services.twilio_client import send_sms, webhook_url
+from app.services import webhook_urls
+from app.services.twilio_client import send_sms
+from app.services.webhook_urls import webhook_url
 
 log = logging.getLogger(__name__)
-router = APIRouter(prefix="/webhooks", tags=["webhooks"])
+router = APIRouter(tags=["webhooks"])
 
 
 def _twiml(body: str = "") -> Response:
@@ -47,7 +49,7 @@ async def _twilio_form(request: Request) -> dict[str, str] | None:
     return form
 
 
-@router.post("/twilio/voice")
+@router.post(webhook_urls.VOICE)
 async def twilio_voice(request: Request) -> Response:
     """Log the lead, then hand Twilio a <Dial> forwarding to the client.
 
@@ -89,14 +91,14 @@ async def twilio_voice(request: Request) -> Response:
     )
     recording = (
         f' record="record-from-answer-dual"'
-        f' recordingStatusCallback="{webhook_url("/webhooks/twilio/recording")}"'
+        f' recordingStatusCallback="{webhook_url(webhook_urls.RECORDING)}"'
         f' recordingStatusCallbackEvent="completed"'
         if target.record_calls
         else ""
     )
     # The whisper rides on <Number>, so only the client hears it as they answer.
     whisper = (
-        f' url="{webhook_url("/webhooks/twilio/whisper")}?number_id={target.tracking_number_id}"'
+        f' url="{webhook_url(webhook_urls.WHISPER)}?number_id={target.tracking_number_id}"'
         if target.whisper_message
         else ""
     )
@@ -104,13 +106,13 @@ async def twilio_voice(request: Request) -> Response:
         f"{announce}"
         f'<Dial callerId="{escape(homeowner)}" answerOnBridge="true" timeout="25"'
         f"{recording}"
-        f' action="{webhook_url("/webhooks/twilio/voice/status")}">'
+        f' action="{webhook_url(webhook_urls.VOICE_STATUS)}">'
         f"<Number{whisper}>{escape(target.destination_e164)}</Number>"
         f"</Dial>"
     )
 
 
-@router.post("/twilio/whisper")
+@router.post(webhook_urls.WHISPER)
 async def twilio_whisper(request: Request) -> Response:
     """Played to the client as they pick up; the homeowner never hears it.
 
@@ -128,7 +130,7 @@ async def twilio_whisper(request: Request) -> Response:
     return _twiml(f"<Say>{escape(message)}</Say>")
 
 
-@router.post("/twilio/voice/status")
+@router.post(webhook_urls.VOICE_STATUS)
 async def twilio_voice_status(request: Request) -> Response:
     """Call finished -- attach duration and whether the client actually answered."""
     form = await _twilio_form(request)
@@ -158,7 +160,7 @@ async def twilio_voice_status(request: Request) -> Response:
     return _twiml()
 
 
-@router.post("/twilio/recording")
+@router.post(webhook_urls.RECORDING)
 async def twilio_recording(request: Request, background: BackgroundTasks) -> Response:
     """Recording is ready -- attach its URL to the call we already logged, then start its transcript."""
     form = await _twilio_form(request)
@@ -184,7 +186,7 @@ async def twilio_recording(request: Request, background: BackgroundTasks) -> Res
     return _twiml()
 
 
-@router.post("/twilio/sms")
+@router.post(webhook_urls.SMS)
 async def twilio_sms(request: Request) -> Response:
     """Store the message, then relay it to the client with the homeowner's real
     number in the text, so the client can reply directly."""

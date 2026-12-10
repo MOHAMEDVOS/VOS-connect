@@ -105,7 +105,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateNumber: (id: string, body: Partial<PurchaseNumber> & { is_active?: boolean }) =>
+  updateNumber: (id: string, body: Partial<PurchaseNumber>) =>
     request<TrackingNumber>(`/numbers/${id}`, {
       method: "PATCH",
       body: JSON.stringify(body),
@@ -146,10 +146,10 @@ export const api = {
       body: JSON.stringify({ status, note: note || null }),
     }),
   exportLeadsToSheet: (params: { campaign_id?: string; status?: string; q?: string } = {}) =>
-    request<{ url: string }>(`/leads/export${toQuery(params)}`),
+    request<SheetExport>(`/leads/export${toQuery(params)}`),
   exportRecordingsToSheet: (params: {
     campaign_id?: string; status?: string; kind?: string; date_from?: string; date_to?: string; q?: string;
-  } = {}) => request<{ url: string }>(`/recordings/export${toQuery(params)}`),
+  } = {}) => request<SheetExport>(`/recordings/export${toQuery(params)}`),
   leadStatuses: () => request<CustomStatus[]>("/lead-statuses"),
   createLeadStatus: (name: string, color: string) =>
     request<CustomStatus>("/lead-statuses", { method: "POST", body: JSON.stringify({ name, color }) }),
@@ -289,6 +289,12 @@ export interface PurchaseNumber {
   whisper_message?: string | null;
   record_calls?: boolean;
   forward_sms?: boolean;
+}
+
+/** `truncated`: the sheet holds only the first rows; the filters matched more. */
+export interface SheetExport {
+  url: string;
+  truncated: boolean;
 }
 
 export interface Integrations {

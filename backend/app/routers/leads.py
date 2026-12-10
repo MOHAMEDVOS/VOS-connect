@@ -5,7 +5,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.db import tenant_tx
-from app.models.schemas import BUILTIN_STATUSES, BulkDeleteRequest, LeadStatusUpdate, NoteCreate
+from app.models.schemas import BulkDeleteRequest, LeadStatusUpdate, NoteCreate
+from app.models.statuses import BUILTIN_STATUSES, NEW
 from app.services.phone import phone_search_clause
 from app.services.auth_dep import CurrentUser, current_user, require_admin
 from app.services.google_sheets import EXPORT_ROW_LIMIT, Column, create_formatted_sheet
@@ -15,7 +16,7 @@ router = APIRouter(prefix="/api/leads", tags=["leads"])
 
 # Quiet for 3 days after a new inquiry, or the last call went unanswered. Computed, never set by hand.
 NEEDS_ATTENTION_SQL = (
-    "COALESCE((l.status = 'new' AND l.last_contact_at < now() - interval '3 days') "
+    f"COALESCE((l.status = '{NEW}' AND l.last_contact_at < now() - interval '3 days') "
     "OR (lc.kind = 'call' AND lc.was_answered = false), false)"
 )
 
@@ -97,7 +98,9 @@ async def list_leads(
 
 @router.get("/export")
 async def export_leads(user: CurrentUser = Depends(current_user), filters: LeadFilters = Depends()):
-    rows = await _fetch(user.tenant_id, filters, EXPORT_ROW_LIMIT)
+    rows = await _fetch(user.tenant_id, filters, EXPORT_ROW_LIMIT + 1)
+    truncated = len(rows) > EXPORT_ROW_LIMIT
+    rows = rows[:EXPORT_ROW_LIMIT]
     columns = [
         Column("Phone", "phone"), Column("Campaign", "text"), Column("Status", "status"),
         Column("First Contact", "datetime"), Column("Last Contact", "datetime"),
@@ -111,7 +114,7 @@ async def export_leads(user: CurrentUser = Depends(current_user), filters: LeadF
     ]
     name = f"VOS Connect Leads — {datetime.now(UTC):%Y-%m-%d %H:%M}"
     url = await asyncio.to_thread(create_formatted_sheet, name, columns, data_rows, user.email)
-    return ok({"url": url})
+    return ok({"url": url, "truncated": truncated})
 
 
 @router.get("/{lead_id}")

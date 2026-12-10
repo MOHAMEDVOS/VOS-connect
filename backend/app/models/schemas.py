@@ -3,7 +3,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 from pydantic_core import PydanticCustomError
 
 from app.services.phone import to_e164
@@ -88,13 +88,15 @@ class PurchaseNumberRequest(BaseModel):
 
 
 class NumberUpdate(BaseModel):
+    # Releasing is DELETE /numbers/{id}; a PATCH must not switch a number off while Twilio keeps billing it.
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = Field(default=None, max_length=120)
     # Not Optional: omitting it is fine, but explicit null must still 422, not clear it.
     destination_e164: E164 = None  # type: ignore[assignment]
     whisper_message: str | None = Field(default=None, max_length=300)
     record_calls: bool | None = None
     forward_sms: bool | None = None
-    is_active: bool | None = None
     campaign_id: UUID | None = None
 
 
@@ -106,8 +108,6 @@ STATUS_COLORS = (
     "#2563eb", "#0f9d58", "#d97706", "#dc2626",
     "#7c3aed", "#0891b2", "#db2777", "#64748b",
 )
-
-BUILTIN_STATUSES = ("new", "interested", "not interested", "needs follow-up", "needs manual review")
 
 
 class LeadStatusCreate(BaseModel):

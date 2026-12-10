@@ -19,6 +19,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.db import tenant_timezone, tenant_tx
+from app.models.statuses import INTERESTED, NOT_INTERESTED
 from app.services.auth_dep import CurrentUser, current_user
 from app.services.responses import ok
 
@@ -64,8 +65,8 @@ _CAMPAIGN_STATS = f"""
     LEFT JOIN (
         SELECT campaign_id,
                count(*)                                   AS leads,
-               count(*) FILTER (WHERE status = 'interested')     AS interested,
-               count(*) FILTER (WHERE status = 'not interested') AS not_interested
+               count(*) FILTER (WHERE status = '{INTERESTED}')     AS interested,
+               count(*) FILTER (WHERE status = '{NOT_INTERESTED}') AS not_interested
         FROM leads
         WHERE {_in_range("first_contact_at")}
         GROUP BY campaign_id
@@ -153,7 +154,7 @@ async def summary(user: CurrentUser = Depends(current_user), rng: tuple = Depend
             FROM (SELECT count(*) AS campaigns, coalesce(sum(mailed_count), 0) AS mailed
                   FROM campaigns) c,
                  (SELECT count(*) AS leads,
-                         count(*) FILTER (WHERE status = 'interested') AS interested
+                         count(*) FILTER (WHERE status = '{INTERESTED}') AS interested
                   FROM leads WHERE {_in_range("first_contact_at")}) l,
                  (SELECT {_CONTACT_AGGREGATES}
                   FROM contacts WHERE {_in_range("occurred_at")}) ct

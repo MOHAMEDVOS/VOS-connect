@@ -1,6 +1,6 @@
 """Tenant-defined extra statuses a lead can be set to, alongside the fixed
 New / Interested / Not interested outcomes that drive the KPI math -- see
-app.models.schemas.BUILTIN_STATUSES. A custom status never counts toward
+app.models.statuses.BUILTIN_STATUSES. A custom status never counts toward
 interested_rate; it is just an extra bucket to filter and report by.
 """
 
@@ -10,7 +10,8 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.db import tenant_tx
-from app.models.schemas import BUILTIN_STATUSES, LeadStatusCreate
+from app.models.schemas import LeadStatusCreate
+from app.models.statuses import BUILTIN_STATUSES
 from app.services.auth_dep import CurrentUser, current_user, require_admin
 from app.services.responses import ok
 

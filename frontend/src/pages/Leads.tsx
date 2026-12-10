@@ -102,7 +102,7 @@ export default function Leads() {
 
       {mutationError && <ErrorNote message={mutationError} />}
       {sheet.url && (
-        <SuccessNote message="Sheet has been exported." url={sheet.url} linkLabel="Open sheet" />
+        <SuccessNote message={sheet.message} url={sheet.url} linkLabel="Open sheet" />
       )}
 
       <Card className="overflow-hidden">

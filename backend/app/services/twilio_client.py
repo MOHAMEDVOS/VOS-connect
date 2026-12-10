@@ -4,14 +4,10 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.config import get_settings
+from app.services.webhook_urls import SMS, VOICE, webhook_url
 
 log = logging.getLogger(__name__)
 _API = "https://api.twilio.com/2010-04-01"
-
-
-def webhook_url(path: str) -> str:
-    """Absolute URL for a path on this server -- what a carrier calls back to."""
-    return get_settings().public_base_url.rstrip("/") + path
 
 
 async def fetch_recording(recording_url: str) -> httpx.Response:
@@ -124,9 +120,9 @@ async def buy_number(*, phone_e164: str, label: str) -> tuple[str, bool]:
     sid, token = _creds()
     webhook_fields = {
         "FriendlyName": label[:64],
-        "VoiceUrl": webhook_url("/webhooks/twilio/voice"),
+        "VoiceUrl": webhook_url(VOICE),
         "VoiceMethod": "POST",
-        "SmsUrl": webhook_url("/webhooks/twilio/sms"),
+        "SmsUrl": webhook_url(SMS),
         "SmsMethod": "POST",
     }
 

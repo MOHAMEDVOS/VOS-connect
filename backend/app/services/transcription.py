@@ -21,6 +21,7 @@ from fastapi import BackgroundTasks
 
 from app.config import get_settings
 from app.db import tenant_tx
+from app.models.statuses import INTERESTED, NEEDS_FOLLOW_UP, NEEDS_REVIEW, NEW, NOT_INTERESTED
 from app.services import twilio_client
 
 log = logging.getLogger(__name__)
@@ -32,13 +33,12 @@ GROQ_MODEL = "openai/gpt-oss-120b"   # the free tier does not include llama-3.3-
 INTENTS = ("interested", "not_interested", "wrong_number", "callback_requested", "unclear")
 NO_SPEECH = "No speech was detected in this recording."
 AI_NOTE = "Set by AI after call transcript"   # marks the status event as the AI's, not a person's
-REVIEW_STATUS = "needs manual review"
 STATUS_FOR_INTENT = {
-    "interested": "interested",
-    "not_interested": "not interested",
-    "callback_requested": "needs follow-up",
-    "unclear": "needs manual review",
-    "wrong_number": "needs manual review",
+    "interested": INTERESTED,
+    "not_interested": NOT_INTERESTED,
+    "callback_requested": NEEDS_FOLLOW_UP,
+    "unclear": NEEDS_REVIEW,
+    "wrong_number": NEEDS_REVIEW,
 }
 
 _POLL_SECONDS = 3
@@ -201,7 +201,7 @@ async def _apply_lead_status(conn: asyncpg.Connection, tenant_id: UUID, contact_
         row["id"],
     )
     last_by_ai = last is not None and last["changed_by"] is None and last["note"] == AI_NOTE
-    if row["status"] != "new" and not last_by_ai:
+    if row["status"] != NEW and not last_by_ai:
         return
     await conn.execute(
         """
@@ -278,8 +278,8 @@ async def run_transcription(tenant_id: UUID, contact_id: UUID, recording_url: st
         await _save(tenant_id, contact_id, lead_status=lead_status,
                     status="completed", transcript=text, summary=summary, intent=intent)
     except TranscriptionFailed as exc:
-        await _save(tenant_id, contact_id, lead_status=REVIEW_STATUS, status="failed", error=str(exc))
+        await _save(tenant_id, contact_id, lead_status=NEEDS_REVIEW, status="failed", error=str(exc))
     except Exception as exc:  # network, bad JSON, ... -- class name only, see module docstring
         log.error("transcription failed for contact %s: %s", contact_id, type(exc).__name__)
-        await _save(tenant_id, contact_id, lead_status=REVIEW_STATUS,
+        await _save(tenant_id, contact_id, lead_status=NEEDS_REVIEW,
                     status="failed", error="Transcription failed. Try again.")

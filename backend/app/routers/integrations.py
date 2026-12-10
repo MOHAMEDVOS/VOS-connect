@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends
 from app.config import get_settings
 from app.services.auth_dep import CurrentUser, require_owner
 from app.services.responses import ok
-from app.services.twilio_client import is_configured, webhook_url
+from app.services.twilio_client import is_configured
+from app.services.webhook_urls import SMS, VOICE, webhook_url
 
 router = APIRouter(prefix="/api/integrations", tags=["integrations"])
 
@@ -26,8 +27,8 @@ async def status(_: CurrentUser = Depends(require_owner)):
         },
         "public_base_url": s.public_base_url,
         "webhooks": {
-            "twilio_voice": webhook_url("/webhooks/twilio/voice"),
-            "twilio_sms": webhook_url("/webhooks/twilio/sms"),
+            "twilio_voice": webhook_url(VOICE),
+            "twilio_sms": webhook_url(SMS),
         },
         "recording_announcement": s.recording_announcement,
     })

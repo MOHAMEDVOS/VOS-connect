@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.config import assert_jwt_secret_configured, get_settings
+from app.config import assert_jwt_secret_configured, assert_owner_email_configured, get_settings
 from app.db import assert_isolation_enforced, close_pool, init_pool
 from app.routers import (
     auth, campaigns, integrations, lead_statuses, leads, numbers, public, recordings, settings, stats, transcripts, webhooks,
@@ -23,6 +23,7 @@ logging.basicConfig(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     assert_jwt_secret_configured()
+    assert_owner_email_configured()
     await init_pool()
     await assert_isolation_enforced()
     yield

@@ -107,7 +107,9 @@ async def list_recordings(
 
 @router.get("/export")
 async def export_recordings(user: CurrentUser = Depends(current_user), filters: RecordingFilters = Depends()):
-    rows = await _fetch(user.tenant_id, filters, EXPORT_ROW_LIMIT)
+    rows = await _fetch(user.tenant_id, filters, EXPORT_ROW_LIMIT + 1)
+    truncated = len(rows) > EXPORT_ROW_LIMIT
+    rows = rows[:EXPORT_ROW_LIMIT]
     columns = [
         Column("Phone", "phone"), Column("Campaign", "text"), Column("Type", "text"), Column("Answered", "flag_ok"),
         Column("First Contact", "datetime"), Column("Last Contact", "datetime"),
@@ -121,7 +123,7 @@ async def export_recordings(user: CurrentUser = Depends(current_user), filters: 
     ]
     name = f"VOS Connect Call History — {datetime.now(UTC):%Y-%m-%d %H:%M}"
     url = await asyncio.to_thread(create_formatted_sheet, name, columns, data_rows, user.email)
-    return ok({"url": url})
+    return ok({"url": url, "truncated": truncated})
 
 
 def _fmt_duration(seconds: int | None) -> str:

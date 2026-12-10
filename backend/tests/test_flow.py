@@ -268,11 +268,14 @@ for ok_input, expected in (("(602) 555-0199", "+16025550199"), ("+44 20 7946 095
 psql(f"""INSERT INTO tracking_numbers (tenant_id,campaign_id,phone_e164,destination_e164,is_active)
          VALUES ('{TENANT_A}','{CAMP_A}','+15559997777','+15551110000',false)""")
 released_id = psql_value("SELECT id FROM tracking_numbers WHERE phone_e164='+15559997777'")
-for body in ({"record_calls": False}, {"destination_e164": "+15552223333"}, {"is_active": True}):
+for body in ({"record_calls": False}, {"destination_e164": "+15552223333"}):
     r = client.patch(f"/api/numbers/{released_id}", headers=hdr, json=body)
     check(f"released number refuses {list(body)[0]}", r.status_code == 409, r.json())
 check("released number stays released",
       psql_value(f"SELECT is_active FROM tracking_numbers WHERE id='{released_id}'") == "f")
+r = client.patch(f"/api/numbers/{num_id}", headers=hdr, json={"is_active": False})
+check("a number cannot be switched off by PATCH, only released", r.status_code == 422, r.json())
+check("and it stays active", psql_value(f"SELECT is_active FROM tracking_numbers WHERE id='{num_id}'") == "t")
 r = client.patch("/api/numbers/99999999-9999-9999-9999-999999999999", headers=hdr, json={"record_calls": False})
 check("unknown number is still 404, not 409", r.status_code == 404, r.status_code)
 psql(f"DELETE FROM tracking_numbers WHERE id='{released_id}'")

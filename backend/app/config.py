@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     google_client_id: str = ""
 
     # The one account that sees Settings -> Team; every other user, admins included, never does.
-    owner_email: str = "mohamedibrahimpayonner@gmail.com"
+    owner_email: str = ""
 
     # Dev/test only: allow email+password login. Off in every deployed environment.
     allow_password_login: bool = False
@@ -72,6 +72,12 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def assert_owner_email_configured() -> None:
+    """Refuse to start without OWNER_EMAIL: nobody could sign in first or reach Team and Integrations."""
+    if not get_settings().owner_email:
+        raise RuntimeError("Refusing to start: OWNER_EMAIL is unset. Set it to the Google account that owns this workspace.")
 
 
 def assert_jwt_secret_configured() -> None:
