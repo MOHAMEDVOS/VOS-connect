@@ -113,6 +113,13 @@ STATUS_COLORS = (
 class LeadStatusCreate(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     color: str = Field(pattern="^(" + "|".join(re.escape(c) for c in STATUS_COLORS) + ")$")
+    # Tells the AI when to pick this status. Optional: without it the AI only has the name.
+    description: str | None = Field(default=None, max_length=200)
+
+
+class StatusDescriptionUpdate(BaseModel):
+    """Sets a custom status's description. Omitted or empty clears it."""
+    description: str | None = Field(default=None, max_length=200)
 
 
 class TimezoneUpdate(BaseModel):

@@ -10,6 +10,8 @@ export default function StatusesTab({ canEdit }: { canEdit: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [color, setColor] = useState<string>(STATUS_COLORS[0]);
   const { confirm, dialogProps } = useConfirm();
 
@@ -20,13 +22,24 @@ export default function StatusesTab({ canEdit }: { canEdit: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      await api.createLeadStatus(name.trim(), color);
+      await api.createLeadStatus(name.trim(), color, description.trim());
       setName("");
+      setDescription("");
       load();
     } catch (err) {
       setError(errorMessage(err, "Could not add status"));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveDescription(id: string, text: string) {
+    try {
+      await api.updateLeadStatus(id, text.trim());
+      setEditing(null);
+      load();
+    } catch (e) {
+      setError(errorMessage(e, "Could not save the description"));
     }
   }
 
@@ -61,7 +74,17 @@ export default function StatusesTab({ canEdit }: { canEdit: boolean }) {
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Not interested"
+              placeholder="Appointment Set"
+              className={INPUT}
+            />
+          </label>
+          <label className="flex min-w-[280px] flex-1 flex-col gap-1.5">
+            <span className="text-sm font-medium">When should the AI pick it?</span>
+            <input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              maxLength={200}
+              placeholder="The homeowner agreed to a meeting or visit time"
               className={INPUT}
             />
           </label>
@@ -100,6 +123,7 @@ export default function StatusesTab({ canEdit }: { canEdit: boolean }) {
             <thead>
               <tr>
                 <Th>Name</Th>
+                <Th>When the AI picks it</Th>
                 <Th></Th>
               </tr>
             </thead>
@@ -112,6 +136,38 @@ export default function StatusesTab({ canEdit }: { canEdit: boolean }) {
                       style={{ background: s.color }}
                     />
                     {s.name}
+                  </Td>
+                  <Td className="text-t-secondary">
+                    {editing?.id === s.id ? (
+                      <form
+                        onSubmit={(e) => { e.preventDefault(); saveDescription(s.id, editing.text); }}
+                        className="flex gap-2"
+                      >
+                        <input
+                          autoFocus
+                          value={editing.text}
+                          maxLength={200}
+                          onChange={(e) => setEditing({ id: s.id, text: e.target.value })}
+                          className={INPUT}
+                        />
+                        <button type="submit" className={BTN}>Save</button>
+                        <button type="button" onClick={() => setEditing(null)} className="text-sm text-t-muted hover:underline">
+                          Cancel
+                        </button>
+                      </form>
+                    ) : (
+                      <span className="flex items-center gap-3">
+                        <span>{s.description ?? "No description. The AI only sees the name."}</span>
+                        {canEdit && (
+                          <button
+                            onClick={() => setEditing({ id: s.id, text: s.description ?? "" })}
+                            className="text-sm text-t-muted hover:underline"
+                          >
+                            Edit
+                          </button>
+                        )}
+                      </span>
+                    )}
                   </Td>
                   <Td>
                     {canEdit && (

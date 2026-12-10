@@ -149,9 +149,7 @@ export default function Recordings() {
                   <Th>When</Th>
                   <Th>Homeowner</Th>
                   <Th>Campaign</Th>
-                  <Th>Type</Th>
-                  <Th>Length</Th>
-                  <Th>Answered</Th>
+                  <Th>Call</Th>
                   <Th>Status</Th>
                   <Th>Recording</Th>
                   <Th>Transcript</Th>
@@ -166,8 +164,10 @@ export default function Recordings() {
                       selected.has(r.id) ? "bg-[var(--accent-muted)]" : ""
                     }`}
                   >
-                    <Td className="whitespace-nowrap text-t-muted">{fmtWhen(r.occurred_at)}</Td>
-                    <Td>
+                    <Td className="whitespace-nowrap text-t-muted">
+                      {fmtWhen(r.occurred_at).split(", ").map((part) => <div key={part}>{part}</div>)}
+                    </Td>
+                    <Td className="whitespace-nowrap">
                       <Link
                         to={`/leads/${r.lead_id}`}
                         onClick={(e) => e.stopPropagation()}
@@ -176,16 +176,23 @@ export default function Recordings() {
                         {fmtPhone(r.phone_e164)}
                       </Link>
                     </Td>
-                    <Td className="text-t-muted">{r.campaign_name}</Td>
-                    <Td className="text-t-muted">{r.kind === "call" ? "Call" : "Text"}</Td>
-                    <Td className="tabular">{fmtDuration(r.duration_seconds)}</Td>
-                    <Td className="text-t-muted">
-                      {r.was_answered === null ? "—" : r.was_answered ? "Yes" : "No"}
+                    <Td className="max-w-[120px] truncate text-t-muted" title={r.campaign_name}>{r.campaign_name}</Td>
+                    <Td className="whitespace-nowrap">
+                      {r.kind === "call" ? (
+                        <>
+                          <div className="tabular">{fmtDuration(r.duration_seconds)}</div>
+                          <div className="text-[12px] text-t-muted">
+                            {r.was_answered === null ? "unknown" : r.was_answered ? "answered" : "missed"}
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-t-muted">Text</span>
+                      )}
                     </Td>
-                    <Td onClick={(e) => e.stopPropagation()}>
+                    <Td onClick={(e) => e.stopPropagation()} className="whitespace-nowrap">
                       <StatusPicker value={r.lead_status} statuses={statuses} onChange={(s) => changeStatus(r.lead_id, s)} />
                     </Td>
-                    <Td onClick={(e) => e.stopPropagation()}>
+                    <Td onClick={(e) => e.stopPropagation()} className="whitespace-nowrap">
                       {r.audio_url ? <AudioPlayer url={r.audio_url} /> : <span className="text-t-muted">—</span>}
                     </Td>
                     <Td onClick={(e) => e.stopPropagation()} className="min-w-[220px]">

@@ -151,15 +151,21 @@ export const api = {
     campaign_id?: string; status?: string; kind?: string; date_from?: string; date_to?: string; q?: string;
   } = {}) => request<SheetExport>(`/recordings/export${toQuery(params)}`),
   leadStatuses: () => request<CustomStatus[]>("/lead-statuses"),
-  createLeadStatus: (name: string, color: string) =>
-    request<CustomStatus>("/lead-statuses", { method: "POST", body: JSON.stringify({ name, color }) }),
+  createLeadStatus: (name: string, color: string, description?: string) =>
+    request<CustomStatus>("/lead-statuses", {
+      method: "POST",
+      body: JSON.stringify({ name, color, description: description || null }),
+    }),
+  updateLeadStatus: (id: string, description: string) =>
+    request<CustomStatus>(`/lead-statuses/${id}`, { method: "PATCH", body: JSON.stringify({ description }) }),
   deleteLeadStatus: (id: string) =>
     request<{ id: string }>(`/lead-statuses/${id}`, { method: "DELETE" }),
 };
 
 export type LeadStatus = string;
 
-export type CustomStatus = { id: string; name: string; color: string };
+/** `description` tells the AI when to pick this status. */
+export type CustomStatus = { id: string; name: string; color: string; description: string | null };
 
 /** For a status with no colour of its own. */
 export const NEUTRAL_STATUS_COLOR = "#64748b";

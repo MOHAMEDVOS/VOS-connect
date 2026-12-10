@@ -482,6 +482,15 @@ r = client.post("/api/lead-statuses", headers=hdr, json={"name": "Maybe later", 
 check("creating a custom status succeeds", r.status_code == 201, r.json())
 status_id = r.json()["data"]["id"]
 
+r = client.patch(f"/api/lead-statuses/{status_id}", headers=hdr, json={"description": "  Homeowner wants a callback next week  "})
+check("a status's description can be set after it exists", r.status_code == 200 and r.json()["data"]["description"] == "Homeowner wants a callback next week", r.json())
+r = client.get("/api/lead-statuses", headers=hdr)
+check("the description is listed back", r.json()["data"][0]["description"] == "Homeowner wants a callback next week", r.json())
+r = client.patch(f"/api/lead-statuses/{status_id}", headers=hdr, json={"description": "   "})
+check("an empty description clears it", r.status_code == 200 and r.json()["data"]["description"] is None, r.json())
+r = client.patch("/api/lead-statuses/99999999-9999-9999-9999-999999999999", headers=hdr, json={"description": "x"})
+check("updating an unknown status is a 404", r.status_code == 404, r.json())
+
 r = client.post("/api/lead-statuses", headers=hdr, json={"name": "maybe later", "color": "#2563eb"})
 check("duplicate status name (any case) is rejected", r.status_code == 400, r.json())
 
@@ -769,11 +778,11 @@ async def fake_aai(audio):
     if mode["fail"]:
         raise RuntimeError("provider body " + SECRET)
     return mode["text"], mode.get("words", [])
-async def fake_groq(text):
+async def fake_groq(text, custom=()):
     calls["groq"] += 1
     if mode["bad_json"]:
         raise ValueError("bad json")
-    return {"summary": "Homeowner wants an offer.", "intent": mode["intent"]}
+    return {"summary": "Homeowner wants an offer.", "intent": mode["intent"], "status": mode.get("status", "")}
 
 _orig = (twilio_client.fetch_recording, transcription._assemblyai_transcribe, transcription._groq_summarize)
 twilio_client.fetch_recording, transcription._assemblyai_transcribe, transcription._groq_summarize = fake_fetch, fake_aai, fake_groq
@@ -1143,7 +1152,23 @@ out = asyncio.run(transcription.summarize("Speaker A: hi"))
 body = _json.loads(seen[0][3])
 check("Groq gets bearer auth, JSON mode and the free-tier model",
       seen[0][2] == "Bearer groq-test" and body["response_format"] == {"type": "json_object"} and body["model"] == "openai/gpt-oss-120b", body)
-check("the summary and intent come back parsed", out == ("S.", "wrong_number"), out)
+check("the summary, intent and status come back parsed", out == ("S.", "wrong_number", "needs manual review"), out)
+_real_groq = transcription._groq_summarize
+_seen_prompt = {}
+_CUSTOM = [("Appointment Set", "the homeowner agreed to a meeting or visit time")]
+def _fake_status(status):
+    async def fake(text, custom=()):
+        _seen_prompt["system"] = transcription._prompt(custom)
+        return {"summary": "S.", "intent": "callback_requested", "status": status}
+    return fake
+def _run(status):
+    transcription._groq_summarize = _fake_status(status)
+    return asyncio.run(transcription.summarize("Speaker A: see you Tuesday", _CUSTOM))
+check("the AI picks a custom status when the call matches it", _run("Appointment Set") == ("S.", "callback_requested", "Appointment Set"))
+check("a made-up status falls back to the intent's status", _run("Hot lead!!") == ("S.", "callback_requested", "needs follow-up"))
+check("the custom status and its description are in the prompt",
+      '"Appointment Set": the homeowner agreed to a meeting or visit time' in _seen_prompt["system"], _seen_prompt)
+transcription._groq_summarize = _real_groq
 transcription.httpx.AsyncClient = _RealClient
 cfg.assemblyai_api_key = cfg.groq_api_key = ""
 

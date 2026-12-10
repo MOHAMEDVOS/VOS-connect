@@ -19,10 +19,15 @@ export default function TranscriptPanel({
   initial,
   canTranscribe,
   audioUrl,
+  onReadFull,
+  reading = false,
 }: {
   contactId: string;
   initial: TranscriptInfo | null;
   canTranscribe: boolean;
+  /** When set, the full text is shown by the caller (e.g. a row underneath) instead of here. */
+  onReadFull?: () => void;
+  reading?: boolean;
   audioUrl?: string;
 }) {
   const [info, setInfo] = useState<TranscriptInfo | null>(initial);
@@ -82,11 +87,11 @@ export default function TranscriptPanel({
               {INTENT_LABEL[info.intent]}
             </span>
           )}
-          <p className="max-w-[60ch] text-t-secondary">{info.summary}</p>
-          <button onClick={toggleText} className={`${LINK} self-start`}>
-            {detail === null ? "Show transcript" : "Hide transcript"}
+          <p className={onReadFull ? "line-clamp-2 text-t-secondary" : "max-w-[60ch] text-t-secondary"}>{info.summary}</p>
+          <button onClick={onReadFull ?? toggleText} className={`${LINK} self-start`}>
+            {(onReadFull ? reading : detail !== null) ? "Hide transcript" : "Show transcript"}
           </button>
-          {detail !== null && (
+          {!onReadFull && detail !== null && (
             <div className="max-w-[60ch]">
               <TranscriptBox words={detail.words} audioEl={audioEl} fallbackText={detail.transcript ?? ""} />
             </div>
