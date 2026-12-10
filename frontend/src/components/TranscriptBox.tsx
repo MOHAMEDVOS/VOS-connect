@@ -5,6 +5,8 @@ interface Props {
   words: TranscriptWord[] | null | undefined;
   audioEl: HTMLAudioElement | null;
   fallbackText: string;
+  /** Tailwind max-height class for the scrolling text; the cell uses it to show part of a call. */
+  maxHeight?: string;
 }
 
 /** Index of the word active at `time`: the last word that has started by then, or -1.
@@ -43,16 +45,16 @@ function buildSegments(words: TranscriptWord[]): Segment[] {
 }
 
 const BOX = "overflow-hidden rounded-xl border border-b-medium bg-surface-card";
-const SCROLL = "custom-scrollbar max-h-[220px] overflow-y-auto px-3 py-2.5 text-[12px] leading-relaxed text-t-secondary";
+const SCROLL = "custom-scrollbar overflow-y-auto px-3 py-2.5 text-[12px] leading-relaxed text-t-secondary";
 const AUTO_SCROLL_PAUSE_MS = 3000;
 
 /** The call transcript. With words and a playing audio element, the word being spoken is
  *  highlighted and the box follows it; otherwise it shows the plain text. */
-export default function TranscriptBox({ words, audioEl, fallbackText }: Props) {
+export default function TranscriptBox({ words, audioEl, fallbackText, maxHeight = "max-h-[220px]" }: Props) {
   if (!words?.length) {
     return (
       <div className={BOX}>
-        <div className={SCROLL}>
+        <div className={`${SCROLL} ${maxHeight}`}>
           <pre className="whitespace-pre-wrap font-sans">{fallbackText || "No speech was detected."}</pre>
         </div>
       </div>
@@ -61,13 +63,13 @@ export default function TranscriptBox({ words, audioEl, fallbackText }: Props) {
   if (!audioEl) {
     return (
       <Frame hint="Press Play, then click a word to jump there">
-        <div className={SCROLL}>
+        <div className={`${SCROLL} ${maxHeight}`}>
           <pre className="whitespace-pre-wrap font-sans">{fallbackText || "No speech was detected."}</pre>
         </div>
       </Frame>
     );
   }
-  return <KaraokeBox words={words} audioEl={audioEl} />;
+  return <KaraokeBox words={words} audioEl={audioEl} maxHeight={maxHeight} />;
 }
 
 function Frame({ hint, children }: { hint: string; children: ReactNode }) {
@@ -120,7 +122,7 @@ const WordButton = memo(function WordButton({ index, word, start, state, onPick,
   );
 });
 
-function KaraokeBox({ words, audioEl }: { words: TranscriptWord[]; audioEl: HTMLAudioElement }) {
+function KaraokeBox({ words, audioEl, maxHeight }: { words: TranscriptWord[]; audioEl: HTMLAudioElement; maxHeight: string }) {
   const [active, setActive] = useState(-1);
   const boxRef = useRef<HTMLDivElement>(null);
   const wordEls = useRef<(HTMLButtonElement | null)[]>([]);
@@ -195,7 +197,7 @@ function KaraokeBox({ words, audioEl }: { words: TranscriptWord[]; audioEl: HTML
 
   return (
     <Frame hint="Click a word to jump there">
-      <div ref={boxRef} onScroll={onScroll} className={SCROLL}>
+      <div ref={boxRef} onScroll={onScroll} className={`${SCROLL} ${maxHeight}`}>
         {segments.map((seg) => (
           <p key={seg.from} className="mb-1.5 last:mb-0">
             {seg.speaker && (

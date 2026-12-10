@@ -62,7 +62,7 @@ function AiReview({ info }: { info: TranscriptInfo | null }): ReactNode {
             {INTENT_LABEL[info.intent]}
           </span>
         )}
-        <p className="line-clamp-3 text-[13px] leading-relaxed text-t-secondary">{info.summary}</p>
+        <p className="text-[13px] leading-relaxed text-t-secondary">{info.summary}</p>
       </div>
     );
   }
@@ -84,6 +84,7 @@ export function TranscriptCells({
   stop: (e: MouseEvent) => void;
 }) {
   const { info, busy, error, processing, start } = useTranscriptState(contactId, initial);
+  const [expanded, setExpanded] = useState(false);
   return (
     <>
       <Cell className="min-w-[240px] max-w-[320px]" onClick={stop}>
@@ -92,7 +93,11 @@ export function TranscriptCells({
       <Cell onClick={stop} className="min-w-[160px] align-top">
         {info?.status === "completed" && (
           <div className="w-[460px] max-w-full">
-            <TranscriptText contactId={contactId} audioUrl={audioUrl} />
+            <TranscriptText contactId={contactId} audioUrl={audioUrl}
+              maxHeight={expanded ? "max-h-none" : "max-h-[150px]"} />
+            <button onClick={() => setExpanded(!expanded)} className={`${LINK} mt-1`}>
+              {expanded ? "Collapse" : "Expand full transcript"}
+            </button>
           </div>
         )}
         {!processing && (!info || info.status === "failed") && canTranscribe && (
