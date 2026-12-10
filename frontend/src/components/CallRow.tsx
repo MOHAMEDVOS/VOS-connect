@@ -14,6 +14,7 @@ export const CALL_COLUMNS = 10;
 
 const TD = "px-3 py-2 align-middle text-[13px]";
 const LINK = "text-[12px] font-medium text-t-secondary hover:text-t-primary hover:underline disabled:opacity-50";
+const LABEL = "text-[11px] font-semibold uppercase tracking-[0.08em] text-t-muted";
 
 function outcome(c: Recording): string {
   if (c.kind === "sms") return "Text";
@@ -49,7 +50,7 @@ interface CallRowProps {
   onStatus: (status: LeadStatus) => void;
 }
 
-/** One call as a single thin table row. Clicking the row selects it; the arrow or play button opens the detail below. */
+/** One call as a single thin table row. Clicking the row selects it; the arrow or Play button opens the detail below. */
 export default function CallRow({ call, statuses, canTranscribe, selected, onToggle, onStatus }: CallRowProps) {
   const [open, setOpen] = useState(false);
   const { info, busy, error, processing, start } = useTranscriptState(call.id, transcriptOf(call));
@@ -93,16 +94,16 @@ export default function CallRow({ call, statuses, canTranscribe, selected, onTog
         <td className={TD} onClick={stop}>
           <StatusPicker value={call.lead_status} statuses={statuses} onChange={onStatus} className="w-full" />
         </td>
-        <td className={`${TD} w-[72px]`} onClick={stop}>
+        <td className={`${TD} whitespace-nowrap`} onClick={stop}>
           {call.audio_url ? (
             <button
               type="button"
               onClick={toggleOpen}
-              aria-label={open ? "Hide recording" : "Open recording"}
               aria-expanded={open}
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-t-primary text-[var(--surface-card)] transition-transform hover:scale-105"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-b-subtle bg-[var(--surface-soft)] px-2.5 text-[12px] font-medium text-t-primary transition-colors hover:bg-[var(--hover-overlay)]"
             >
-              <Play size={12} fill="currentColor" className="ml-0.5" />
+              <Play size={11} fill="currentColor" />
+              {open ? "Hide" : "Play"}
             </button>
           ) : (
             <span className="text-t-secondary">—</span>
@@ -147,7 +148,7 @@ export default function CallRow({ call, statuses, canTranscribe, selected, onTog
   );
 }
 
-/** Everything about one call that does not fit on its row: the player, the full summary, the transcript. */
+/** What does not fit on the row: the player on top, then the summary beside the transcript. */
 function CallDetail({
   call,
   info,
@@ -166,28 +167,29 @@ function CallDetail({
   onStart: () => void;
 }) {
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
-      <div className="flex flex-col gap-3">
-        {call.audio_url ? <AudioPlayer url={call.audio_url} /> : <p className="text-[13px] text-t-secondary">No recording for this call.</p>}
-        {info?.status === "completed" && info.summary && (
-          <p className="text-[13px] leading-relaxed text-t-secondary">{info.summary}</p>
-        )}
-        {info?.status === "failed" && <p className="text-[13px] text-[var(--semantic-error)]">{info.error}</p>}
-        {error && <p className="text-[13px] text-[var(--semantic-error)]">{error}</p>}
-        {canStart && (
-          <button type="button" onClick={onStart} disabled={busy} className={`${LINK} self-start`}>
-            {busy ? "Starting…" : info ? "Try again" : "Transcribe"}
-          </button>
-        )}
-      </div>
-      <div className="min-w-0">
-        {info?.status === "completed" && call.audio_url ? (
-          <TranscriptText contactId={call.id} audioUrl={call.audio_url} maxHeight="max-h-[220px]" />
-        ) : (
-          <p className="text-[13px] text-t-secondary">
-            {processing ? "Transcribing… 1–2 min" : "No transcript yet."}
-          </p>
-        )}
+    <div className="flex flex-col gap-4">
+      {call.audio_url && <AudioPlayer url={call.audio_url} compact />}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+        <div className="flex flex-col gap-2">
+          <span className={LABEL}>Summary</span>
+          {info?.status === "completed" && info.summary && (
+            <p className="text-[13px] leading-relaxed text-t-secondary">{info.summary}</p>
+          )}
+          {processing && <p className="text-[13px] text-t-secondary">Transcribing… 1–2 min</p>}
+          {info?.status === "failed" && <p className="text-[13px] text-[var(--semantic-error)]">{info.error}</p>}
+          {error && <p className="text-[13px] text-[var(--semantic-error)]">{error}</p>}
+          {!info && !processing && <p className="text-[13px] text-t-secondary">No transcript yet.</p>}
+          {canStart && (
+            <button type="button" onClick={onStart} disabled={busy} className={`${LINK} self-start`}>
+              {busy ? "Starting…" : info ? "Try again" : "Transcribe"}
+            </button>
+          )}
+        </div>
+        <div className="min-w-0">
+          {info?.status === "completed" && call.audio_url && (
+            <TranscriptText contactId={call.id} audioUrl={call.audio_url} maxHeight="max-h-[200px]" />
+          )}
+        </div>
       </div>
     </div>
   );

@@ -143,8 +143,8 @@ export default function Recordings() {
                 <col className="w-[140px]" />
                 <col className="w-[230px]" />
                 <col className="w-[150px]" />
-                <col className="w-[170px]" />
-                <col className="w-[72px]" />
+                <col className="w-[200px]" />
+                <col className="w-[110px]" />
                 <col />
                 <col className="w-[110px]" />
                 <col className="w-[160px]" />

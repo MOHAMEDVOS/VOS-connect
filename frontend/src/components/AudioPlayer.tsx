@@ -19,7 +19,7 @@ const BARS = Array.from({ length: BAR_COUNT }, (_, i) => Math.max(18, Math.sin(i
  *  deferred until the user actually asks to play -- recordings are large and a
  *  list of fifty would otherwise pull every one of them on render.
  */
-export default function AudioPlayer({ url }: { url: string }) {
+export default function AudioPlayer({ url, compact = false }: { url: string; compact?: boolean }) {
   const [src, setSrc] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,7 +125,13 @@ export default function AudioPlayer({ url }: { url: string }) {
   const progressPct = duration ? (current / duration) * 100 : 0;
 
   return (
-    <div className="flex w-full min-w-[220px] items-center gap-4 rounded-full border border-b-subtle bg-c-base p-2 pr-5 shadow-2xl">
+    <div
+      className={
+        compact
+          ? "flex w-full min-w-0 items-center gap-3 rounded-lg border border-b-subtle bg-c-base px-3 py-2"
+          : "flex w-full min-w-[220px] items-center gap-4 rounded-full border border-b-subtle bg-c-base p-2 pr-5 shadow-2xl"
+      }
+    >
       <audio
         ref={setAudio}
         src={src}
