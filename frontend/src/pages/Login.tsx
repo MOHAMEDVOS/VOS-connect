@@ -146,6 +146,10 @@ export default function Login() {
   const [pending, setPending] = useState(false);
   const [buttonReady, setButtonReady] = useState(false);
 
+  const [reducedMotion] = useState(
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+
   const cardRef = useRef<HTMLDivElement>(null);
   const accentBarRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLSpanElement>(null);
@@ -154,6 +158,13 @@ export default function Login() {
   const authSectionRef = useRef<HTMLDivElement>(null);
   const glowRingRef = useRef<HTMLDivElement>(null);
   const googleButtonRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  // Some browsers ignore attribute-only autoplay even when muted.
+  useEffect(() => {
+    if (reducedMotion) return;
+    videoRef.current?.play().catch(() => {});
+  }, [reducedMotion]);
 
   useEffect(() => {
     api
@@ -307,6 +318,17 @@ export default function Login() {
   return (
     <div className="relative flex flex-col min-h-screen items-center justify-center bg-[#050b18] selection:bg-accent/30 selection:text-white overflow-hidden p-6">
       <div className="login-bg fixed inset-0 z-0 pointer-events-none" />
+      {/* Owned local asset (public/video); no autoplay under reduced motion. */}
+      <video
+        ref={videoRef}
+        className="fixed inset-0 z-0 w-full h-full object-cover pointer-events-none"
+        autoPlay={!reducedMotion}
+        loop
+        muted
+        playsInline
+        preload="auto"
+        src="/video/blue-light-tunnel.mp4"
+      />
 
       <div className="fixed inset-0 z-[1] pointer-events-none bg-[#050b18]/35" />
 
