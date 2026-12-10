@@ -33,7 +33,6 @@ function BarChart({ bars, ariaLabel }: { bars: Bar[]; ariaLabel: string }) {
       <div className="mt-1.5 flex h-3 gap-[3px]">
         {bars.map((b) => (
           <span key={b.key} className="relative min-w-0 flex-1">
-            {/* Centred on its bar even when wider than the bar (hour labels span 3 bars). */}
             <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] text-t-muted">{b.axis}</span>
           </span>
         ))}

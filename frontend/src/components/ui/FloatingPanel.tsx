@@ -73,8 +73,7 @@ export function FloatingPanel({
     };
   }, [open, place, onClose, anchor]);
 
-  // Put the keyboard inside the panel once it exists: the search box if there is one,
-  // else the panel itself, so arrow keys and Escape work straight away.
+  // Focus the search box, else the panel, so arrow keys and Escape work at once.
   const placed = Boolean(style);
   useEffect(() => {
     if (!open || !placed) return;

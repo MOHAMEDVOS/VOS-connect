@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useMotionValue, useSpring } from "framer-motion";
 import { createTimeline, animate, stagger } from "animejs";
-import { api } from "../api";
+import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 
 /**
@@ -166,9 +166,7 @@ export default function Login() {
       .catch(() => setError("Could not reach the server"));
   }, []);
 
-  // Belt and braces: some browsers ignore attribute-only autoplay even when
-  // muted. A direct play() call is the recommended fallback; if it's blocked
-  // too, the video just sits on its first frame -- no error, no retry loop.
+  // Some browsers ignore attribute-only autoplay even when muted.
   useEffect(() => {
     if (reducedMotion) return;
     videoRef.current?.play().catch(() => {});
@@ -242,10 +240,7 @@ export default function Login() {
       });
     }
 
-    // Belt and braces: if the timeline has not finished by the time it should
-    // have (2.11s of animation + margin), stop it and show the content anyway.
-    // Pausing first matters -- a running timeline rewrites opacity every frame
-    // and would immediately undo the reveal.
+    // Failsafe: if the timeline stalls, pause it (it rewrites opacity every frame) and show the content.
     const failsafe = setTimeout(() => {
       try {
         tl.pause();
@@ -272,14 +267,12 @@ export default function Login() {
           try {
             await loginWithGoogle(resp.credential);
           } catch (e) {
-            setError(e instanceof Error ? e.message : "Sign-in failed");
+            setError(errorMessage(e, "Sign-in failed"));
             setPending(false);
           }
         },
       });
-      // "outline" is Google's white button -- the rendered button lives in a
-      // locked iframe, so this theme param is the only real lever for a
-      // white/light look without breaking their branding guidelines.
+      // "outline" is Google's white button; it lives in a locked iframe, so this param is the only lever.
       window.google.accounts.id.renderButton(googleButtonRef.current, {
         theme: "outline",
         size: "large",
@@ -323,8 +316,7 @@ export default function Login() {
 
   return (
     <div className="relative flex flex-col min-h-screen items-center justify-center bg-[#050b18] selection:bg-accent/30 selection:text-white overflow-hidden p-6">
-      {/* Video backdrop -- owned local asset (public/video), no autoplay under
-          reduced-motion so it sits on its first frame instead of looping. */}
+      {/* Owned local asset (public/video); no autoplay under reduced motion. */}
       <video
         ref={videoRef}
         className="fixed inset-0 z-0 w-full h-full object-cover pointer-events-none"
@@ -336,10 +328,8 @@ export default function Login() {
         src="/video/blue-light-tunnel.mp4"
       />
 
-      {/* Readability wash */}
       <div className="fixed inset-0 z-[1] pointer-events-none bg-[#050b18]/35" />
 
-      {/* Radial vignette */}
       <div
         className="fixed inset-0 z-[2] pointer-events-none"
         style={{
@@ -348,7 +338,6 @@ export default function Login() {
         }}
       />
 
-      {/* Ambient glow ring */}
       <div
         ref={glowRingRef}
         className="fixed z-[3] pointer-events-none"
@@ -379,7 +368,6 @@ export default function Login() {
                 willChange: "transform, opacity",
               }}
             >
-              {/* Branding panel */}
               <div
                 onMouseMove={handleSpotlightMove}
                 onMouseLeave={handleSpotlightLeave}
@@ -423,7 +411,6 @@ export default function Login() {
                 </h1>
               </div>
 
-              {/* Vertical accent seam, desktop only */}
               <div
                 ref={accentBarRef}
                 className="hidden md:block w-[2px] shrink-0"
@@ -435,7 +422,6 @@ export default function Login() {
                 }}
               />
 
-              {/* Form panel */}
               <div
                 className="relative md:w-[42%] px-8 py-10 md:px-10 md:py-14 flex flex-col justify-center bg-[rgba(9,17,32,0.82)]"
                 style={{

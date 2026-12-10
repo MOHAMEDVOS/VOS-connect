@@ -1,14 +1,14 @@
 import { type FormEvent, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { type LeadStatus, api, statusColor, transcriptOf } from "../api";
+import { type LeadStatus, api, errorMessage, statusColor, statusLabel, transcriptOf } from "../api";
 import { useAuth } from "../auth";
 import { useLoad } from "../hooks/useLoad";
+import { useStatuses } from "../hooks/useStatuses";
 import AudioPlayer from "../components/AudioPlayer";
 import TranscriptPanel from "../components/TranscriptPanel";
 import { useConfirm } from "../hooks/useConfirm";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import ColorChip from "../components/ui/ColorChip";
-import { statusOptions } from "../components/ui/StatusPicker";
 import {
   Card, ErrorNote, Spinner, StatusBadge, fmtDuration, fmtPhone, fmtWhen,
 } from "../components/ui";
@@ -20,8 +20,7 @@ export default function LeadDetail() {
   const [mutationError, setMutationError] = useState<string | null>(null);
 
   const { data: lead, error: loadError, setData } = useLoad(() => api.lead(id!), [id]);
-  const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
-  const options = statusOptions(customStatuses ?? []);
+  const statuses = useStatuses();
   const { data: notes, setData: setNotes } = useLoad(() => api.leadNotes(id!), [id]);
   const [noteText, setNoteText] = useState("");
   const { confirm, dialogProps } = useConfirm();
@@ -36,7 +35,7 @@ export default function LeadDetail() {
       setNotes((prev) => [note, ...(prev ?? [])]);
       setNoteText("");
     } catch (err) {
-      setMutationError(err instanceof Error ? err.message : "Could not save the note");
+      setMutationError(errorMessage(err, "Could not save the note"));
     } finally {
       setSaving(false);
     }
@@ -48,7 +47,7 @@ export default function LeadDetail() {
       await api.deleteNote(id, noteId);
       setNotes((prev) => prev?.filter((n) => n.id !== noteId) ?? prev);
     } catch (err) {
-      setMutationError(err instanceof Error ? err.message : "Could not delete the note");
+      setMutationError(errorMessage(err, "Could not delete the note"));
     }
   }
 
@@ -60,7 +59,7 @@ export default function LeadDetail() {
       await api.setLeadStatus(id, status);
       setData(await api.lead(id)); // so the audit trail stays in step
     } catch (e) {
-      setMutationError(e instanceof Error ? e.message : "Could not update status");
+      setMutationError(errorMessage(e, "Could not update status"));
     } finally {
       setSaving(false);
     }
@@ -79,7 +78,7 @@ export default function LeadDetail() {
         <h1 className="tabular text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">
           {fmtPhone(lead.phone_e164)}
         </h1>
-        <StatusBadge status={lead.status} color={statusColor(lead.status, customStatuses)} />
+        <StatusBadge status={lead.status} custom={statuses.custom} />
       </header>
       <p className="text-[14px] text-t-muted font-medium tracking-tight">
         {lead.campaign_name} · first contact {fmtWhen(lead.first_contact_at)}
@@ -95,15 +94,15 @@ export default function LeadDetail() {
           Set by your team — this is what drives the interested rate.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
-          {options.map((s) => (
+          {statuses.names.map((s) => (
             <ColorChip
               key={s}
               disabled={saving}
               onClick={() => setStatus(s)}
-              color={statusColor(s, customStatuses)}
+              color={statusColor(s, statuses.custom)}
               active={lead.status === s}
             >
-              {s[0].toUpperCase() + s.slice(1)}
+              {statusLabel(s)}
             </ColorChip>
           ))}
         </div>

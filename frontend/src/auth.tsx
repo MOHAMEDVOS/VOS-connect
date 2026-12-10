@@ -15,8 +15,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
 
-  // A stored token may have expired while the tab was closed, so verify it
-  // against the API before treating the session as live.
+  // Verify a stored token with the API: it may have expired while the tab was closed.
   useEffect(() => {
     if (!getToken()) {
       setReady(true);

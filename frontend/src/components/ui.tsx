@@ -1,6 +1,6 @@
 import type { ThHTMLAttributes, TdHTMLAttributes } from "react";
 import { motion } from "framer-motion";
-import { BUILTIN_STATUS_COLORS, type LeadStatus } from "../api";
+import { NEUTRAL_STATUS_COLOR, statusColor, statusLabel, type CustomStatus, type LeadStatus } from "../api";
 import { statusTint } from "../lib/statusStyle";
 
 /* Re-exported so pages keep a single import path while the real
@@ -50,9 +50,8 @@ export function StatTile({
   );
 }
 
-export function StatusBadge({ status, color }: { status: LeadStatus; color?: string }) {
-  // Colour always ships with its label, never alone. Unknown + no colour = neutral slate.
-  const c = BUILTIN_STATUS_COLORS[status] ?? color ?? "#64748b";
+export function StatusBadge({ status, custom }: { status: LeadStatus; custom?: CustomStatus[] }) {
+  const c = statusColor(status, custom) ?? NEUTRAL_STATUS_COLOR;
   return (
     <motion.span
       initial={{ scale: 0.7, opacity: 0 }}
@@ -61,7 +60,7 @@ export function StatusBadge({ status, color }: { status: LeadStatus; color?: str
       className="inline-flex items-center rounded-full px-[10px] py-0.5 text-[12px] font-semibold"
       style={{ ...statusTint(c), borderWidth: 1, borderStyle: "solid" }}
     >
-      {status[0].toUpperCase() + status.slice(1)}
+      {statusLabel(status)}
     </motion.span>
   );
 }

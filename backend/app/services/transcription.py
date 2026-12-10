@@ -43,6 +43,8 @@ STATUS_FOR_INTENT = {
 
 _POLL_SECONDS = 3
 _MAX_WAIT_SECONDS = 15 * 60
+_STALE_AFTER_MINUTES = 30   # a job 'processing' this long died with the server and can be taken over
+assert _STALE_AFTER_MINUTES * 60 > _MAX_WAIT_SECONDS, "a live job would be taken over and paid for twice"
 _MAX_MS = 1e12   # word times above this are malformed (about 31 years of audio)
 _MAX_TRANSCRIPT_CHARS = 30_000   # keeps one very long call from overrunning the model's context
 
@@ -163,23 +165,21 @@ async def summarize(text: str) -> tuple[str, str]:
     return summary, intent
 
 
-# A new row, or a retry of a failed one. A job still "processing" after 30 minutes
-# died with the server, so it can be taken over. Must stay above the longest live job
-# (15 min of polling plus download and summary), or a running job gets paid for twice.
-# RETURNING nothing = already running or done: no second job, no second bill.
+# A new row, or a retry of a failed or stale one. RETURNING nothing = already running or done:
+# no second job, no second bill.
 _START = """
     INSERT INTO call_transcripts (tenant_id, contact_id, status) VALUES ($1, $2, 'processing')
     ON CONFLICT (contact_id) DO UPDATE SET status = 'processing', error = NULL, updated_at = now()
     WHERE call_transcripts.status = 'failed'
        OR (call_transcripts.status = 'processing'
-           AND call_transcripts.updated_at < now() - interval '30 minutes')
+           AND call_transcripts.updated_at < now() - make_interval(mins => $3))
     RETURNING status, summary, intent, error
 """
 
 
 async def claim_job(conn: asyncpg.Connection, tenant_id: UUID, contact_id: UUID) -> asyncpg.Record | None:
     """Start a transcript job. None means one is already running or done."""
-    return await conn.fetchrow(_START, tenant_id, contact_id)
+    return await conn.fetchrow(_START, tenant_id, contact_id, _STALE_AFTER_MINUTES)
 
 
 async def _apply_lead_status(conn: asyncpg.Connection, tenant_id: UUID, contact_id: UUID, new_status: str) -> None:
@@ -233,7 +233,7 @@ async def _save(tenant_id: UUID, contact_id: UUID, *, lead_status: str | None = 
             WHERE contact_id = $1
             """,
             contact_id, fields["status"], fields["transcript"], fields["summary"],
-            fields["intent"], fields["error"], json.dumps(words) if words is not None else None,
+            fields["intent"], fields["error"], words,
         )
         if lead_status:
             await _apply_lead_status(conn, tenant_id, contact_id, lead_status)

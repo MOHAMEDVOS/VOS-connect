@@ -69,9 +69,7 @@ async def google_login(payload: GoogleLoginRequest):
                     status.HTTP_403_FORBIDDEN,
                     "This Google account has not been added. Ask the account owner to invite you.",
                 )
-            # First-ever sign-in for the owner: create their tenant and account
-            # in one go. tenants is read-only for this role otherwise (migration
-            # 002), so this goes through the one function allowed to write it.
+            # First sign-in of the owner creates their tenant; only this function may write tenants (migration 002).
             row = await conn.fetchrow(
                 "SELECT * FROM bootstrap_owner_tenant($1, $2, $3, $4, $5, $6)",
                 claims.get("name") or email.split("@")[0],
@@ -108,7 +106,6 @@ async def login(payload: LoginRequest):
     if not row["is_active"]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Account is disabled")
 
-    # Password sign-in is dev/test only and never carries a Google picture.
     return _signed_in(row, email=row["email"], avatar_url=None)
 
 
@@ -125,11 +122,7 @@ async def me(user: CurrentUser = Depends(current_user)):
     return ok(dict(row) | {"is_owner": is_owner_email(row["email"])})
 
 
-# ---------------------------------------------------------------- team
-# Everything below is gated by require_owner, not require_admin: only the one
-# account named by OWNER_EMAIL can see who's on the team or change it. Every
-# other signed-in user gets a 404 here, and the frontend never renders the tab
-# for them in the first place.
+# Everything below is owner-only (require_owner): everyone else gets a 404.
 
 @router.post("/users")
 async def invite_user(payload: InviteUserRequest, user: CurrentUser = Depends(require_owner)):
@@ -152,9 +145,7 @@ async def invite_user(payload: InviteUserRequest, user: CurrentUser = Depends(re
         if existing and existing["is_active"]:
             raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
         if existing:
-            # Re-inviting someone previously removed reactivates their original
-            # row instead of being blocked forever -- their history (past status
-            # changes, contacts they touched) stays attributed to one real account.
+            # Re-inviting a removed person reactivates their old row so their history stays on one account.
             row = await conn.fetchrow(
                 """
                 UPDATE users

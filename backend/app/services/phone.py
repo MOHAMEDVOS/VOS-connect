@@ -20,11 +20,7 @@ def to_e164(raw: str | None) -> str | None:
     digits = _DIGITS.sub("", raw)
     if not digits:
         return None
-    if len(digits) == 10:
-        return f"+1{digits}"
-    if len(digits) == 11 and digits.startswith("1"):
-        return f"+{digits}"
-    return f"+{digits}"
+    return f"+1{digits}" if len(digits) == 10 else f"+{digits}"
 
 
 def phone_search_clause(q: str | None, args: list, column: str) -> str | None:

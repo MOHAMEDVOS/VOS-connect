@@ -45,7 +45,6 @@ export const Button = forwardRef<HTMLButtonElement, Props>(
       md: "px-4 py-2 leading-[1.43]",
     };
 
-    // Every variant and size is 10px — the dense-button signature of the system.
     return (
       <motion.button
         ref={ref}

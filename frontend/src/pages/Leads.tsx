@@ -1,15 +1,18 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, type LeadStatus } from "../api";
+import { api, errorMessage, type LeadStatus } from "../api";
 import { useBulkDelete } from "../hooks/useBulkDelete";
 import { useConfirm } from "../hooks/useConfirm";
 import { useDebounced } from "../hooks/useDebounced";
 import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
+import { useSheetExport } from "../hooks/useSheetExport";
+import { useStatuses } from "../hooks/useStatuses";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import SearchInput from "../components/ui/SearchInput";
 import SheetsExportButton from "../components/ui/SheetsExportButton";
-import StatusPicker, { statusOptions } from "../components/ui/StatusPicker";
+import StatusPicker from "../components/ui/StatusPicker";
 import {
   Card, Empty, ErrorNote, Spinner, SuccessNote, Td, Th, fmtPhone, fmtWhen,
 } from "../components/ui";
@@ -23,16 +26,9 @@ export default function Leads() {
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim());
 
-  const { data: rows, error: loadError, reload: load, setData } = useLoad(
-    () => api.leads({
-      ...(status ? { status } : {}),
-      ...(campaignId ? { campaign_id: campaignId } : {}),
-      ...(q ? { q } : {}),
-    }),
-    [status, campaignId, q]
-  );
-  const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
-  const options = statusOptions(customStatuses ?? []);
+  const filters = { status, campaign_id: campaignId, q };
+  const { data: rows, error: loadError, reload: load, setData } = useLoad(() => api.leads(filters), [status, campaignId, q]);
+  const statuses = useStatuses();
 
   const ids = useMemo(() => (rows ?? []).map((l) => l.id), [rows]);
   const { selected, toggle, toggleAll, clear, allSelected } = useSelection(ids);
@@ -49,33 +45,14 @@ export default function Leads() {
     confirm
   );
 
-  const [exporting, setExporting] = useState(false);
-  const [exportedUrl, setExportedUrl] = useState<string | null>(null);
-
-  async function exportToSheet() {
-    setExporting(true);
-    setExportedUrl(null);
-    try {
-      const { url } = await api.exportLeadsToSheet({
-        ...(status ? { status } : {}),
-        ...(campaignId ? { campaign_id: campaignId } : {}),
-        ...(q ? { q } : {}),
-      });
-      setExportedUrl(url);
-      window.open(url, "_blank", "noopener,noreferrer");
-    } catch (e) {
-      setMutationError(e instanceof Error ? e.message : "Could not create the Google Sheet");
-    } finally {
-      setExporting(false);
-    }
-  }
+  const sheet = useSheetExport(() => api.exportLeadsToSheet(filters), setMutationError);
 
   async function changeStatus(leadId: string, newStatus: LeadStatus) {
     try {
       await api.setLeadStatus(leadId, newStatus);
       setData((prev) => prev?.map((r) => (r.id === leadId ? { ...r, status: newStatus } : r)) ?? prev);
     } catch (e) {
-      setMutationError(e instanceof Error ? e.message : "Could not update status");
+      setMutationError(errorMessage(e, "Could not update status"));
     }
   }
 
@@ -92,8 +69,7 @@ export default function Leads() {
         <div className="flex flex-wrap items-center gap-2">
           <StatusPicker
             value={status}
-            options={options}
-            customStatuses={customStatuses}
+            statuses={statuses}
             allLabel="All statuses"
             onChange={(s) => {
               const next = new URLSearchParams(params);
@@ -104,15 +80,8 @@ export default function Leads() {
         </div>
 
         <div className="flex items-center gap-3">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search phone number"
-            aria-label="Search by phone number"
-            className="w-48 rounded-lg border border-b-subtle bg-surface-card px-3 py-1.5 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]"
-          />
-          <SheetsExportButton onClick={exportToSheet} exporting={exporting} />
+          <SearchInput value={search} onChange={setSearch} />
+          <SheetsExportButton onClick={sheet.run} exporting={sheet.exporting} />
           {rows && rows.length > 0 && (
             <button
               onClick={toggleAll}
@@ -132,8 +101,8 @@ export default function Leads() {
       </div>
 
       {mutationError && <ErrorNote message={mutationError} />}
-      {exportedUrl && (
-        <SuccessNote message="Sheet has been exported." url={exportedUrl} linkLabel="Open sheet" />
+      {sheet.url && (
+        <SuccessNote message="Sheet has been exported." url={sheet.url} linkLabel="Open sheet" />
       )}
 
       <Card className="overflow-hidden">
@@ -191,7 +160,7 @@ export default function Leads() {
                     <Td className="text-t-muted">{fmtWhen(l.first_contact_at)}</Td>
                     <Td className="text-t-muted">{fmtWhen(l.last_contact_at)}</Td>
                     <Td onClick={(e) => e.stopPropagation()}>
-                      <StatusPicker value={l.status} options={options} customStatuses={customStatuses} onChange={(s) => changeStatus(l.id, s)} />
+                      <StatusPicker value={l.status} statuses={statuses} onChange={(s) => changeStatus(l.id, s)} />
                     </Td>
                   </tr>
                 ))}

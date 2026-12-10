@@ -13,7 +13,6 @@ NULL is unknown and counts in neither. Average call length covers answered calls
 only: a missed call is 0 seconds and would drag the average down.
 """
 
-import json
 from datetime import date
 from uuid import UUID
 
@@ -60,7 +59,7 @@ _CAMPAIGN_STATS = f"""
            coalesce(ct.answered, 0) AS answered,
            coalesce(ct.missed, 0)   AS missed,
            ct.avg_call_seconds,
-           coalesce(bs.by_status, '{{}}'::jsonb)::text AS by_status
+           coalesce(bs.by_status, '{{}}'::jsonb) AS by_status
     FROM campaigns c
     LEFT JOIN (
         SELECT campaign_id,
@@ -111,7 +110,6 @@ def _answer_rate(d: dict) -> dict:
 
 def _with_rates(row) -> dict:
     d = dict(row)
-    d["by_status"] = json.loads(d["by_status"])  # {status name: leads}, every status that has any
     return (
         d
         | _rates(leads=d["leads"], interested=d["interested"], mailed=d["mailed_count"])

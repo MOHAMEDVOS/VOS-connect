@@ -35,7 +35,6 @@ E164 = Annotated[
 ]
 
 
-# ----------------------------------------------------------------- auth
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1)
@@ -43,9 +42,7 @@ class LoginRequest(BaseModel):
 
 class InviteUserRequest(BaseModel):
     email: EmailStr
-    # No password by default -- they sign in with Google, which links to this
-    # row on first login by matching email. Only set if allow_password_login is
-    # on, for local/dev accounts.
+    # No password: they sign in with Google, matched by email. Set only for dev when allow_password_login is on.
     password: str | None = Field(default=None, min_length=8)
     full_name: str | None = None
     role: str = Field(default="member", pattern="^(owner|admin|member)$")
@@ -55,7 +52,6 @@ class GoogleLoginRequest(BaseModel):
     credential: str  # the ID token JWT from Google Identity Services
 
 
-# ------------------------------------------------------------ campaigns
 class CampaignCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     list_name: str | None = None
@@ -72,7 +68,6 @@ class CampaignUpdate(BaseModel):
     notes: str | None = None
 
 
-# ---------------------------------------------------------------- leads
 class LeadStatusUpdate(BaseModel):
     status: str = Field(min_length=1, max_length=40)
     note: str | None = None
@@ -107,7 +102,6 @@ class BulkDeleteRequest(BaseModel):
     ids: list[UUID] = Field(min_length=1, max_length=500)
 
 
-# ---------------------------------------------------------------- lead statuses
 STATUS_COLORS = (
     "#2563eb", "#0f9d58", "#d97706", "#dc2626",
     "#7c3aed", "#0891b2", "#db2777", "#64748b",
@@ -121,6 +115,5 @@ class LeadStatusCreate(BaseModel):
     color: str = Field(pattern="^(" + "|".join(re.escape(c) for c in STATUS_COLORS) + ")$")
 
 
-# ------------------------------------------------------------- settings
 class TimezoneUpdate(BaseModel):
     timezone: str = Field(min_length=1, max_length=64)

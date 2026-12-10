@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-// Lets a transcript on one part of the page follow the <audio> element that
-// lives in another part (the player and the transcript are separate table cells).
+// Lets a transcript follow the <audio> element in another table cell.
 const elements = new Map<string, HTMLAudioElement>();
 const listeners = new Set<() => void>();
 

@@ -1,3 +1,4 @@
+import { errorMessage } from "../api";
 import { useCallback, useState } from "react";
 
 /** Confirm, then run and report the result; `onResult` handles its shape. */
@@ -19,7 +20,7 @@ export function useBulkDelete<T>(
       try {
         onResult(await run(ids));
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Could not delete");
+        setError(errorMessage(e, "Could not delete"));
       } finally {
         setDeleting(false);
       }

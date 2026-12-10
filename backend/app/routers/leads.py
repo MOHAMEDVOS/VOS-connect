@@ -1,22 +1,19 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.db import tenant_tx
 from app.models.schemas import BUILTIN_STATUSES, BulkDeleteRequest, LeadStatusUpdate, NoteCreate
-from app.routers.recordings import audio_url
 from app.services.phone import phone_search_clause
 from app.services.auth_dep import CurrentUser, current_user, require_admin
-from app.services.google_sheets import Column, create_formatted_sheet
-from app.services.responses import deleted_and_skipped, ok
+from app.services.google_sheets import EXPORT_ROW_LIMIT, Column, create_formatted_sheet
+from app.services.responses import audio_url, deleted_and_skipped, ok
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
-# A lead needs a human's attention when it's gone quiet after a new inquiry,
-# or its most recent contact was a call nobody picked up. Purely computed
-# from existing columns -- no new table, no field anyone has to set by hand.
+# Quiet for 3 days after a new inquiry, or the last call went unanswered. Computed, never set by hand.
 NEEDS_ATTENTION_SQL = (
     "COALESCE((l.status = 'new' AND l.last_contact_at < now() - interval '3 days') "
     "OR (lc.kind = 'call' AND lc.was_answered = false), false)"
@@ -29,33 +26,42 @@ _NOTES_SQL = """
 """
 
 
-@router.get("")
-async def list_leads(
-    user: CurrentUser = Depends(current_user),
-    campaign_id: UUID | None = None,
-    status_filter: str | None = Query(default=None, alias="status"),
-    needs_attention: bool | None = None,
-    q: str | None = None,
-    limit: int = Query(default=100, le=500, ge=1),
-    offset: int = Query(default=0, ge=0),
-):
-    where, args = [], []
-    if campaign_id:
-        args.append(campaign_id)
-        where.append(f"l.campaign_id = ${len(args)}")
-    if status_filter:
-        args.append(status_filter)
-        where.append(f"l.status = ${len(args)}")
-    if needs_attention is not None:
-        args.append(needs_attention)
-        where.append(f"({NEEDS_ATTENTION_SQL}) = ${len(args)}")
-    if search := phone_search_clause(q, args, "l.phone_e164"):
-        where.append(search)
-    clause = f"WHERE {' AND '.join(where)}" if where else ""
+class LeadFilters:
+    """The query filters the list and the Sheets export share."""
 
+    def __init__(
+        self,
+        campaign_id: UUID | None = None,
+        status: str | None = None,
+        needs_attention: bool | None = None,
+        q: str | None = None,
+    ):
+        self.campaign_id, self.lead_status = campaign_id, status
+        self.needs_attention, self.q = needs_attention, q
+
+    def sql(self) -> tuple[str, list]:
+        """(WHERE clause, its arguments)."""
+        args: list = []
+        where = []
+        if self.campaign_id:
+            args.append(self.campaign_id)
+            where.append(f"l.campaign_id = ${len(args)}")
+        if self.lead_status:
+            args.append(self.lead_status)
+            where.append(f"l.status = ${len(args)}")
+        if self.needs_attention is not None:
+            args.append(self.needs_attention)
+            where.append(f"({NEEDS_ATTENTION_SQL}) = ${len(args)}")
+        if search := phone_search_clause(self.q, args, "l.phone_e164"):
+            where.append(search)
+        return (f"WHERE {' AND '.join(where)}" if where else ""), args
+
+
+async def _fetch(tenant_id: UUID, filters: LeadFilters, limit: int, offset: int = 0):
+    clause, args = filters.sql()
     args.extend([limit, offset])
-    async with tenant_tx(user.tenant_id) as conn:
-        rows = await conn.fetch(
+    async with tenant_tx(tenant_id) as conn:
+        return await conn.fetch(
             f"""
             SELECT l.id, l.campaign_id, c.name AS campaign_name, l.phone_e164,
                    l.first_contact_at, l.last_contact_at, l.status, l.status_note,
@@ -77,54 +83,21 @@ async def list_leads(
             """,
             *args,
         )
-    return ok([dict(r) for r in rows])
+
+
+@router.get("")
+async def list_leads(
+    user: CurrentUser = Depends(current_user),
+    filters: LeadFilters = Depends(),
+    limit: int = Query(default=100, le=500, ge=1),
+    offset: int = Query(default=0, ge=0),
+):
+    return ok([dict(r) for r in await _fetch(user.tenant_id, filters, limit, offset)])
 
 
 @router.get("/export")
-async def export_leads(
-    user: CurrentUser = Depends(current_user),
-    campaign_id: UUID | None = None,
-    status_filter: str | None = Query(default=None, alias="status"),
-    needs_attention: bool | None = None,
-    q: str | None = None,
-):
-    where, args = [], []
-    if campaign_id:
-        args.append(campaign_id)
-        where.append(f"l.campaign_id = ${len(args)}")
-    if status_filter:
-        args.append(status_filter)
-        where.append(f"l.status = ${len(args)}")
-    if needs_attention is not None:
-        args.append(needs_attention)
-        where.append(f"({NEEDS_ATTENTION_SQL}) = ${len(args)}")
-    if search := phone_search_clause(q, args, "l.phone_e164"):
-        where.append(search)
-    clause = f"WHERE {' AND '.join(where)}" if where else ""
-
-    async with tenant_tx(user.tenant_id) as conn:
-        rows = await conn.fetch(
-            f"""
-            SELECT l.id, l.phone_e164, c.name AS campaign_name, l.status,
-                   l.first_contact_at, l.last_contact_at,
-                   count(ct.id) FILTER (WHERE ct.kind = 'call') AS call_count,
-                   count(ct.id) FILTER (WHERE ct.kind = 'sms')  AS sms_count,
-                   {NEEDS_ATTENTION_SQL} AS needs_attention
-            FROM leads l
-            JOIN campaigns c ON c.id = l.campaign_id
-            LEFT JOIN contacts ct ON ct.lead_id = l.id
-            LEFT JOIN LATERAL (
-                SELECT kind, was_answered FROM contacts
-                WHERE lead_id = l.id ORDER BY occurred_at DESC LIMIT 1
-            ) lc ON true
-            {clause}
-            GROUP BY l.id, c.name, lc.kind, lc.was_answered
-            ORDER BY {NEEDS_ATTENTION_SQL} DESC, l.last_contact_at DESC
-            LIMIT 5000
-            """,
-            *args,
-        )
-
+async def export_leads(user: CurrentUser = Depends(current_user), filters: LeadFilters = Depends()):
+    rows = await _fetch(user.tenant_id, filters, EXPORT_ROW_LIMIT)
     columns = [
         Column("Phone", "phone"), Column("Campaign", "text"), Column("Status", "status"),
         Column("First Contact", "datetime"), Column("Last Contact", "datetime"),
@@ -136,7 +109,7 @@ async def export_leads(
          r["call_count"], r["sms_count"], r["needs_attention"]]
         for r in rows
     ]
-    name = f"VOS Connect Leads — {datetime.now(timezone.utc):%Y-%m-%d %H:%M}"
+    name = f"VOS Connect Leads — {datetime.now(UTC):%Y-%m-%d %H:%M}"
     url = await asyncio.to_thread(create_formatted_sheet, name, columns, data_rows, user.email)
     return ok({"url": url})
 
@@ -225,7 +198,7 @@ async def update_status(
                                             to_status, note, changed_by, changed_at)
             VALUES ($1,$2,$3,$4,$5,$6, clock_timestamp())
             """,
-            user.tenant_id, lead_id, previous, payload.status, payload.note, user.id,
+            user.tenant_id, lead_id, previous, new_status, payload.note, user.id,
         )
     return ok(dict(row))
 
@@ -240,8 +213,7 @@ async def list_notes(lead_id: UUID, user: CurrentUser = Depends(current_user)):
 @router.post("/{lead_id}/notes", status_code=status.HTTP_201_CREATED)
 async def add_note(lead_id: UUID, payload: NoteCreate, user: CurrentUser = Depends(current_user)):
     async with tenant_tx(user.tenant_id) as conn:
-        # Foreign keys are not subject to row-level security, so check the lead
-        # is visible to this tenant instead of trusting the id.
+        # Foreign keys bypass row-level security, so check the lead is visible to this tenant.
         if not await conn.fetchval("SELECT 1 FROM leads WHERE id = $1", lead_id):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead not found")
         note_id = await conn.fetchval(

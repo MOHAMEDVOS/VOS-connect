@@ -21,7 +21,6 @@ async def status(_: CurrentUser = Depends(require_owner)):
     return ok({
         "twilio": {
             "configured": is_configured(),
-            # Enough to confirm which account is wired up, not enough to use.
             "account_sid_masked": f"{sid[:6]}…{sid[-4:]}" if len(sid) > 10 else None,
             "signature_verification": s.verify_webhook_signatures,
         },

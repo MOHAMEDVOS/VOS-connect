@@ -23,8 +23,7 @@ function Shell() {
   }
   if (!user) return <Login />;
 
-  // Detail routes keep their parent's key so drilling in doesn't replay the
-  // page transition — only real section changes do.
+  // Detail routes share their parent's key so drilling in does not replay the transition.
   const section = "/" + (location.pathname.split("/")[1] || "campaigns");
 
   return (

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api, BUILTIN_STATUSES, statusColor, type CampaignStat, type CustomStatus } from "../api";
+import { api, BUILTIN_STATUSES, NEUTRAL_STATUS_COLOR, statusColor, statusLabel, type CampaignStat, type CustomStatus } from "../api";
 import { useLoad } from "../hooks/useLoad";
+import { useStatuses } from "../hooks/useStatuses";
 import BusiestTimes from "../components/BusiestTimes";
 import Select from "../components/ui/Select";
 import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
@@ -13,22 +14,22 @@ import {
  *  flatten them on a shared scale. After "Contacted" there is one bar per status that has
  *  leads (so the bars add up), in the same colour as that status's badge. Interested and
  *  Not interested always show, even at zero. */
-function chartBars(stat: CampaignStat, custom: CustomStatus[] | null) {
-  const order = [...BUILTIN_STATUSES, ...(custom ?? []).map((c) => c.name), ...Object.keys(stat.by_status)];
+function chartBars(stat: CampaignStat, custom: CustomStatus[]) {
+  const order = [...BUILTIN_STATUSES, ...custom.map((c) => c.name), ...Object.keys(stat.by_status)];
   const names = [...new Set(order)].filter(
     (n) => (stat.by_status[n] ?? 0) > 0 || n === "interested" || n === "not interested"
   );
   return [
     { label: "Contacted", value: stat.leads, color: "var(--chart-primary)" },
     ...names.map((n) => ({
-      label: n[0].toUpperCase() + n.slice(1),
+      label: statusLabel(n),
       value: stat.by_status[n] ?? 0,
-      color: statusColor(n, custom) ?? "#64748b",
+      color: statusColor(n, custom) ?? NEUTRAL_STATUS_COLOR,
     })),
   ];
 }
 
-function MiniFunnelChart({ stat, custom }: { stat: CampaignStat; custom: CustomStatus[] | null }) {
+function MiniFunnelChart({ stat, custom }: { stat: CampaignStat; custom: CustomStatus[] }) {
   const bars = chartBars(stat, custom);
   const max = Math.max(...bars.map((b) => b.value), 1);
 
@@ -84,7 +85,7 @@ export default function Campaigns() {
     [range.from, range.to]
   );
   const [summary, rows, busiest] = data ?? [null, null, null];
-  const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
+  const { custom: customStatuses } = useStatuses();
 
   const activeId = selectedId || rows?.[0]?.id || "";
   const selected = rows?.find((c) => c.id === activeId) ?? rows?.[0];

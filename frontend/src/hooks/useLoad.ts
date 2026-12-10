@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { errorMessage } from "../api";
 
 /** Fetch on mount/deps-change; reload() refetches without nulling data first. */
 export function useLoad<T>(fetcher: () => Promise<T>, deps: unknown[]) {
@@ -15,7 +16,7 @@ export function useLoad<T>(fetcher: () => Promise<T>, deps: unknown[]) {
         if (id === callId.current) setData(d);
       })
       .catch((e) => {
-        if (id === callId.current) setError(e instanceof Error ? e.message : String(e));
+        if (id === callId.current) setError(errorMessage(e, String(e)));
       });
   }, []);
 

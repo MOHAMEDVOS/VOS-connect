@@ -23,11 +23,8 @@ export function setToken(token: string | null) {
   }
 }
 
-export class ApiError extends Error {
-  constructor(message: string, public status: number) {
-    super(message);
-  }
-}
+/** The message to show for a failed call, or `fallback` for anything that is not an Error. */
+export const errorMessage = (e: unknown, fallback: string): string => (e instanceof Error ? e.message : fallback);
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken();
@@ -44,14 +41,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     payload = await res.json();
   } catch {
-    throw new ApiError("Server returned an unreadable response", res.status);
+    throw new Error("Server returned an unreadable response");
   }
 
   if (!res.ok || payload?.success === false) {
-    // An expired token should drop you at the login screen, not show an error
-    // you can do nothing about.
+    // An expired token sends you to login instead of showing an error you cannot act on.
     if (res.status === 401) setToken(null);
-    throw new ApiError(payload?.error ?? `Request failed (${res.status})`, res.status);
+    throw new Error(payload?.error ?? `Request failed (${res.status})`);
   }
   return payload.data as T;
 }
@@ -161,15 +157,12 @@ export const api = {
     request<{ id: string }>(`/lead-statuses/${id}`, { method: "DELETE" }),
 };
 
-/** The five built-in statuses. New, Interested and Not interested drive the KPI math
- *  in stats.ts. "needs follow-up" and "needs manual review" are set by the call
- *  transcript job or by a person, and are not KPI inputs. A tenant's custom statuses
- *  (CustomStatus below) are extra buckets on top, never a KPI input themselves. */
-export const BUILTIN_STATUSES = ["new", "interested", "not interested", "needs follow-up", "needs manual review"] as const;
-
 export type LeadStatus = string;
 
 export type CustomStatus = { id: string; name: string; color: string };
+
+/** For a status with no colour of its own. */
+export const NEUTRAL_STATUS_COLOR = "#64748b";
 
 /** One answer to "what colour is this status": fixed for built-ins, chosen in Settings for custom ones. */
 export const statusColor = (name: string, custom?: CustomStatus[] | null): string | undefined =>
@@ -185,6 +178,14 @@ export const BUILTIN_STATUS_COLORS: Record<string, string> = {
   "needs follow-up": "#d97706",
   "needs manual review": "#7c3aed",
 };
+
+/** The built-in statuses, in display order. The server's stats.py counts "interested" in the
+ *  KPI rates; the rest, and any custom status, are extra buckets. Mirrors BUILTIN_STATUSES in
+ *  backend/app/models/schemas.py. */
+export const BUILTIN_STATUSES = Object.keys(BUILTIN_STATUS_COLORS);
+
+/** "needs follow-up" → "Needs follow-up". */
+export const statusLabel = (name: string): string => name[0].toUpperCase() + name.slice(1);
 
 export const STATUS_COLORS = [
   "#2563eb", "#0f9d58", "#d97706", "#dc2626",

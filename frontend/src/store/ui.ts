@@ -49,7 +49,7 @@ function applyTheme(theme: Theme) {
   document.documentElement.setAttribute("data-theme", theme);
 }
 
-export function setTheme(theme: Theme) {
+function setTheme(theme: Theme) {
   state = { ...state, theme };
   applyTheme(theme);
   write(state);

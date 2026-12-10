@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, statusColor, type LeadStatus } from "../api";
+import { api, type LeadStatus } from "../api";
 import { useLoad } from "../hooks/useLoad";
+import { useStatuses } from "../hooks/useStatuses";
 import BusiestTimes from "../components/BusiestTimes";
 import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
 import {
@@ -12,7 +13,7 @@ import {
 export default function CampaignDetail() {
   const { id } = useParams<{ id: string }>();
   const [range, setRange] = useState<Range>(ALL_TIME);
-  const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
+  const { custom: customStatuses } = useStatuses();
   const { data, error } = useLoad(
     () => Promise.all([api.campaign(id!), api.leads({ campaign_id: id! })]),
     [id]
@@ -122,7 +123,7 @@ export default function CampaignDetail() {
                     </Td>
                     <Td className="text-t-muted">{fmtWhen(l.first_contact_at)}</Td>
                     <Td className="text-t-muted">{fmtWhen(l.last_contact_at)}</Td>
-                    <Td><StatusBadge status={l.status as LeadStatus} color={statusColor(l.status, customStatuses)} /></Td>
+                    <Td><StatusBadge status={l.status as LeadStatus} custom={customStatuses} /></Td>
                   </tr>
                 ))}
               </tbody>

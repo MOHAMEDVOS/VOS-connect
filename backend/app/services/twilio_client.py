@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -16,11 +17,9 @@ def webhook_url(path: str) -> str:
 async def fetch_recording(recording_url: str) -> httpx.Response:
     """Fetch a call recording from the carrier, authenticated if it's Twilio's own."""
     settings = get_settings()
-    auth = (
-        (settings.twilio_account_sid, settings.twilio_auth_token)
-        if settings.twilio_account_sid and "twilio.com" in recording_url
-        else None
-    )
+    host = urlsplit(recording_url).hostname or ""
+    is_twilio = host == "twilio.com" or host.endswith(".twilio.com")
+    auth = (settings.twilio_account_sid, settings.twilio_auth_token) if settings.twilio_account_sid and is_twilio else None
     url = recording_url if recording_url.endswith(".mp3") else f"{recording_url}.mp3"
     async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
         return await client.get(url, auth=auth)

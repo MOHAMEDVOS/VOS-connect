@@ -14,13 +14,10 @@ export function AppShell({ children, pageKey }: Props) {
     <div className="flex h-screen overflow-hidden bg-surface-page text-t-primary transition-colors duration-150">
       <Sidebar />
 
-      {/* The only scroll container in the app — the page itself never scrolls,
-          which is what keeps the sidebar fixed without position:fixed. */}
       <main className="flex-1 overflow-y-auto">
         <div className="flex flex-col min-h-full p-8 pb-2 mx-auto max-w-7xl">
           <div className="flex-1">
-            {/* No `filter`/`transform` styles that stay on after the animation: they make this
-                wrapper the containing block for fixed pop-ups and crop them to page height. */}
+            {/* No lingering `filter`/`transform`: they crop fixed pop-ups to page height. */}
             <AnimatePresence mode="wait">
               <motion.div
                 key={pageKey ?? "page"}

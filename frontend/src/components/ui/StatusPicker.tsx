@@ -1,25 +1,18 @@
-import { BUILTIN_STATUSES, statusColor, type CustomStatus, type LeadStatus } from "../../api";
+import { statusColor, statusLabel, type LeadStatus } from "../../api";
+import type { Statuses } from "../../hooks/useStatuses";
 import { statusTint } from "../../lib/statusStyle";
 import Select, { type SelectOption } from "./Select";
 
-/** The dropdown always offers New/Interested/Not interested first, then whatever
- *  custom statuses this tenant has defined in Settings. */
-export function statusOptions(customStatuses: CustomStatus[]): string[] {
-  return [...BUILTIN_STATUSES, ...customStatuses.map((s) => s.name)];
-}
-
 export default function StatusPicker({
   value,
-  options,
-  customStatuses,
+  statuses,
   allLabel,
   onChange,
   disabled,
   className,
 }: {
   value: LeadStatus;
-  options: string[];
-  customStatuses?: CustomStatus[] | null;
+  statuses: Statuses;
   /** Turns this into a filter: adds a first "show everything" choice with this label, value "". */
   allLabel?: string;
   onChange: (s: LeadStatus) => void;
@@ -27,13 +20,13 @@ export default function StatusPicker({
   /** Sizing, e.g. "w-44". */
   className?: string;
 }) {
-  const color = statusColor(value, customStatuses);
+  const color = statusColor(value, statuses.custom);
   const items: SelectOption[] = [
     ...(allLabel ? [{ value: "", label: allLabel }] : []),
-    ...options.map((s) => ({
+    ...statuses.names.map((s) => ({
       value: s,
-      label: s[0].toUpperCase() + s.slice(1),
-      color: statusColor(s, customStatuses) ?? undefined,
+      label: statusLabel(s),
+      color: statusColor(s, statuses.custom),
     })),
   ];
   return (

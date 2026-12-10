@@ -9,7 +9,7 @@ interface Props {
 
 /** Index of the word active at `time`: the last word that has started by then, or -1.
  *  Words are in time order, so a binary search finds it. */
-export function findActiveIndex(words: TranscriptWord[], time: number): number {
+function findActiveIndex(words: TranscriptWord[], time: number): number {
   let lo = 0;
   let hi = words.length - 1;
   let found = -1;
@@ -103,7 +103,7 @@ const WORD_STATE: Record<WordState, string> = {
   future: "text-t-primary hover:bg-[var(--surface-soft)]",
 };
 
-// memo + primitive props: a change of the active word re-renders only the two words whose state changed.
+// memo + primitive props: a new active word re-renders only the two words that changed.
 const WordButton = memo(function WordButton({ index, word, start, state, onPick, register }: WordButtonProps) {
   return (
     <>
@@ -141,7 +141,6 @@ function KaraokeBox({ words, audioEl }: { words: TranscriptWord[]; audioEl: HTML
     [audioEl]
   );
 
-  // Follow the audio: a frame loop only while it plays, plus a sync on seek.
   useEffect(() => {
     let frame = 0;
     const update = () => setActive(findActiveIndex(words, audioEl.currentTime));
@@ -175,7 +174,6 @@ function KaraokeBox({ words, audioEl }: { words: TranscriptWord[]; audioEl: HTML
     };
   }, [audioEl, words]);
 
-  // Keep the active word inside the box.
   useEffect(() => {
     const box = boxRef.current;
     const el = wordEls.current[active];

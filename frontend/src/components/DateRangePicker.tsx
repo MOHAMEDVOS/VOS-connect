@@ -52,8 +52,7 @@ export default function DateRangePicker({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState(() => firstOfMonth(new Date()));
-  // First click of a custom range. Nothing is sent to the page until the second click,
-  // so the numbers never flash an open-ended range.
+  // Nothing is sent until the second click, so the numbers never flash an open-ended range.
   const [draftStart, setDraftStart] = useState<string | null>(null);
 
   const isAll = !value.from && !value.to;
@@ -78,7 +77,6 @@ export default function DateRangePicker({
       setDraftStart(iso);
       return;
     }
-    // Either order works: the earlier day is always From, so the API never sees an inverted range.
     onChange(iso < draftStart ? { from: iso, to: draftStart } : { from: draftStart, to: iso });
     close();
   }

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { api, type AvailableNumber, type CampaignStat } from "../api";
+import { api, errorMessage, type AvailableNumber, type CampaignStat } from "../api";
 import { ErrorNote, fmtPhone } from "./ui";
 import Select from "./ui/Select";
 
@@ -44,7 +44,7 @@ export default function AddNumberWizard({
     try {
       setResults(await api.availableNumbers({ area_code: areaCode || undefined }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Search failed");
+      setError(errorMessage(e, "Search failed"));
     } finally {
       setBusy(false);
     }
@@ -66,7 +66,7 @@ export default function AddNumberWizard({
       });
       onDone();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Purchase failed");
+      setError(errorMessage(e, "Purchase failed"));
     } finally {
       setBusy(false);
     }
@@ -75,8 +75,7 @@ export default function AddNumberWizard({
   const input =
     "w-full rounded-lg border border-b-subtle px-3 py-2 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]";
 
-  // Portal: the page wrapper animates `filter`, which turns it into the containing
-  // block for fixed children and crops the overlay to the page height.
+  // Portal: a fixed overlay inside the animated page wrapper gets cropped.
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-surface-page/80 backdrop-blur-sm p-6">
       <div className="w-full max-w-lg rounded-xl bg-surface-card shadow-card">

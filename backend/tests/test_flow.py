@@ -13,6 +13,8 @@ os.environ["OWNER_EMAIL"] = "owner@resvatest.com"
 os.environ["GOOGLE_CLIENT_ID"] = "test-client-id.apps.googleusercontent.com"
 os.environ["ALLOW_PASSWORD_LOGIN"] = "true"
 os.environ["PUBLIC_BASE_URL"] = "http://testserver"
+os.environ["ASSEMBLYAI_API_KEY"] = ""         # a real key in backend/.env must not leak into the run
+os.environ["GROQ_API_KEY"] = ""
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -274,6 +276,17 @@ check("released number stays released",
 r = client.patch("/api/numbers/99999999-9999-9999-9999-999999999999", headers=hdr, json={"record_calls": False})
 check("unknown number is still 404, not 409", r.status_code == 404, r.status_code)
 psql(f"DELETE FROM tracking_numbers WHERE id='{released_id}'")
+
+# Releasing a Twilio number with no Twilio credentials must fail, not quietly stop tracking it
+# while Twilio keeps billing for it.
+psql(f"""INSERT INTO tracking_numbers (tenant_id,campaign_id,phone_e164,destination_e164,provider,provider_number_id)
+         VALUES ('{TENANT_A}','{CAMP_A}','+15559996666','+15551110000','twilio','PNtest')""")
+bought_id = psql_value("SELECT id FROM tracking_numbers WHERE phone_e164='+15559996666'")
+r = client.delete(f"/api/numbers/{bought_id}", headers=hdr)
+check("releasing a Twilio number without credentials is refused", r.status_code == 409, r.json())
+check("and the number stays active",
+      psql_value(f"SELECT is_active FROM tracking_numbers WHERE id='{bought_id}'") == "t")
+psql(f"DELETE FROM tracking_numbers WHERE id='{bought_id}'")
 
 r = client.get("/api/stats/campaigns/99999999-9999-9999-9999-999999999999", headers=hdr)
 check("stats for an unknown campaign is 404, not a hung loading state", r.status_code == 404, r.status_code)
@@ -1286,6 +1299,27 @@ check("status history follows onto 'needs manual review'",
       psql_value(f"SELECT to_status FROM lead_status_events WHERE lead_id='{LEAD_H}'") == "needs manual review")
 check("the custom look-alikes are removed",
       psql_value("SELECT count(*) FROM lead_statuses WHERE lower(name::text) IN ('needs follow-up','needs manual review')") == "0")
+
+print("\nTwilio credentials only go to Twilio")
+from app.services import twilio_client  # noqa: E402
+_auth_sent = []
+class _FakeHttp:
+    def __init__(self, **kw): pass
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): pass
+    async def get(self, url, auth=None):
+        _auth_sent.append(auth)
+_real_http = twilio_client.httpx.AsyncClient
+twilio_client.httpx.AsyncClient = _FakeHttp
+cfg.twilio_account_sid, cfg.twilio_auth_token = "ACtest", "tok"
+for _url, _gets_auth in (("https://api.twilio.com/rec/RE1", True),
+                         ("https://evil.example/twilio.com/rec", False),
+                         ("https://nottwilio.com/rec", False)):
+    _auth_sent.clear()
+    asyncio.run(twilio_client.fetch_recording(_url))
+    check(f"credentials {'are' if _gets_auth else 'are not'} sent to {_url}", (_auth_sent[0] is not None) == _gets_auth, _auth_sent)
+twilio_client.httpx.AsyncClient = _real_http
+cfg.twilio_account_sid = cfg.twilio_auth_token = ""
 
 print("\n24. Google Sheets export for leads and call history")
 import re

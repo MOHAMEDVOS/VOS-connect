@@ -65,7 +65,6 @@ async def record_contact(
     duration_seconds: int | None = None,
     recording_url: str | None = None,
     was_answered: bool | None = None,
-    raw: str | None = None,
 ) -> None:
     """Upsert the lead and the individual call/text."""
     if target.campaign_id is None:
@@ -86,9 +85,9 @@ async def record_contact(
                 tenant_id, lead_id, campaign_id, tracking_number_id,
                 kind, direction, occurred_at,
                 duration_seconds, recording_url, was_answered, body,
-                provider, provider_event_id, raw
+                provider, provider_event_id
             )
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
             ON CONFLICT (provider, provider_event_id) DO UPDATE SET
                 -- Later callbacks fill in detail; never null out what we have.
                 duration_seconds = COALESCE(EXCLUDED.duration_seconds,
@@ -97,13 +96,12 @@ async def record_contact(
                                             contacts.recording_url),
                 was_answered     = COALESCE(EXCLUDED.was_answered,
                                             contacts.was_answered),
-                body             = COALESCE(EXCLUDED.body, contacts.body),
-                raw              = COALESCE(EXCLUDED.raw, contacts.raw)
+                body             = COALESCE(EXCLUDED.body, contacts.body)
             """,
             target.tenant_id, lead_id, target.campaign_id, target.tracking_number_id,
             kind, direction, occurred_at,
             duration_seconds, recording_url, was_answered, body,
-            provider, provider_event_id, raw,
+            provider, provider_event_id,
         )
 
 

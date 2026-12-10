@@ -5,8 +5,7 @@ import App from "./App";
 import { syncThemeOnBoot } from "./store/ui";
 import "./index.css";
 
-// The pre-paint script in index.html already stamped [data-theme]; this just
-// reconciles the in-memory store with what is actually on <html>.
+// index.html's pre-paint script already set [data-theme]; sync the store to it.
 syncThemeOnBoot();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

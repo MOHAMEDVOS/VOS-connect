@@ -90,9 +90,7 @@ async def purchase(
                 payload.record_calls, payload.forward_sms,
             )
     except Exception:
-        # Only give the number back if this call actually bought it -- a
-        # pre-existing number (trial free number, one bought outside this
-        # app) should stay in the account even if the local insert fails.
+        # Release only what this call bought; a number that was already ours stays in the account.
         if not already_owned:
             await twilio_client.release_number(provider_number_id)
         raise
@@ -110,8 +108,7 @@ async def update_number(
 
     sets = build_set_clause(fields)
     async with tenant_tx(user.tenant_id) as conn:
-        # A released number is gone from Twilio, so editing or re-enabling it
-        # here would only make this app claim a number we no longer own.
+        # A released number is gone from Twilio; re-enabling it here would claim a number we no longer own.
         row = await conn.fetchrow(
             f"""UPDATE tracking_numbers SET {sets} WHERE id = $1 AND is_active
                 RETURNING id, name, phone_e164, destination_e164, is_active,
@@ -144,12 +141,7 @@ async def release(number_id: UUID, user: CurrentUser = Depends(require_admin)):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Number not found")
 
         if row["provider"] == "twilio" and row["provider_number_id"]:
-            try:
-                await twilio_client.release_number(row["provider_number_id"])
-            except twilio_client.TwilioNotConfigured:
-                pass  # nothing to release against; still deactivate locally
-            except twilio_client.TwilioError as exc:
-                raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+            await twilio_client.release_number(row["provider_number_id"])
 
         await conn.execute(
             "UPDATE tracking_numbers SET is_active = false WHERE id = $1", number_id

@@ -11,7 +11,7 @@ interface Props {
 
 /** In-page replacement for window.confirm, styled to match the app. */
 export function ConfirmDialog({ open, message, onConfirm, onCancel }: Props) {
-  // Portal: see AddNumberWizard -- the animated page wrapper would crop a fixed overlay.
+  // Portal: a fixed overlay inside the animated page wrapper gets cropped.
   return createPortal(
     <AnimatePresence>
       {open && (

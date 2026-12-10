@@ -40,8 +40,7 @@ app.add_middleware(
 )
 
 
-# Every error leaves through the same shape the success path uses, so the
-# frontend never has to branch on which kind of failure it got.
+# Every error has the same shape as a success, so the frontend never branches on the kind.
 @app.exception_handler(HTTPException)
 async def http_error(request, exc: HTTPException):
     return JSONResponse(
@@ -59,8 +58,7 @@ async def validation_error(request, exc: RequestValidationError):
     )
 
 
-# Twilio provisioning (search/buy a number) hits the same two failure modes
-# everywhere it's called, so the routers raise these and never catch them.
+# Twilio failures look the same everywhere, so routers raise these and never catch them.
 @app.exception_handler(TwilioNotConfigured)
 async def twilio_not_configured(request, exc: TwilioNotConfigured):
     return JSONResponse(status_code=409, content={"success": False, "error": str(exc)})
@@ -90,9 +88,7 @@ async def health():
     return {"success": True, "data": {"status": "ok"}}
 
 
-# In production the Vite build is copied to ./static and served from this same
-# service, so the dashboard and the API share one origin -- no CORS, one Railway
-# domain, and the /api prefix is identical in dev and prod.
+# In production the Vite build is served from this same service: one origin, no CORS.
 _STATIC = Path(__file__).resolve().parent.parent / "static"
 
 if _STATIC.is_dir():
@@ -100,8 +96,7 @@ if _STATIC.is_dir():
 
     @app.get("/{full_path:path}", include_in_schema=False)
     async def spa(full_path: str):
-        # Anything that is not an API or webhook route is a client-side route,
-        # so hand back index.html and let React Router resolve it.
+        # Not an API or webhook route, so it is a client-side route: serve index.html.
         if full_path.startswith(("api/", "webhooks/", "health")):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
         # Resolve before serving -- full_path is attacker-controlled, and

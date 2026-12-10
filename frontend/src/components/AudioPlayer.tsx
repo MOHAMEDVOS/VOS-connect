@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Pause, Play, Volume2, VolumeX } from "lucide-react";
-import { getToken } from "../api";
+import { errorMessage, getToken } from "../api";
 import { registerAudio } from "../lib/audioRegistry";
 import { fmtDuration } from "./ui";
 import { Spinner } from "./ui/Spinner";
@@ -26,7 +26,6 @@ export default function AudioPlayer({ url }: { url: string }) {
   const objectUrl = useRef<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  // Callback ref: keeps audioRef and tells the transcript box which element to follow.
   const unregisterAudio = useRef<(() => void) | null>(null);
   const setAudio = useCallback(
     (el: HTMLAudioElement | null) => {
@@ -50,9 +49,7 @@ export default function AudioPlayer({ url }: { url: string }) {
     []
   );
 
-  // requestAnimationFrame instead of the audio element's own timeupdate event
-  // -- timeupdate only fires a few times a second, which makes the waveform
-  // progress mask visibly stutter instead of sweeping smoothly.
+  // requestAnimationFrame, not timeupdate: timeupdate fires too rarely for a smooth sweep.
   useEffect(() => {
     function tick() {
       if (audioRef.current) setCurrent(audioRef.current.currentTime);
@@ -75,7 +72,7 @@ export default function AudioPlayer({ url }: { url: string }) {
       objectUrl.current = URL.createObjectURL(blob);
       setSrc(objectUrl.current);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load recording");
+      setError(errorMessage(e, "Could not load recording"));
     } finally {
       setLoading(false);
     }

@@ -9,13 +9,10 @@ _PLACEHOLDER_JWT_SECRET = "change-me-in-production"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # The URL Railway (or your Postgres plugin) provides. This is the OWNER
-    # role: it runs migrations and nothing else, because table owners bypass
-    # row-level security.
+    # The OWNER role: runs migrations only, because table owners bypass row-level security.
     database_url: str = "postgresql://resva_app:resva_local_dev@localhost:5432/resva_test"
 
-    # The unprivileged role the app actually serves requests as. Owners bypass
-    # RLS, so connecting as one would silently disable tenant isolation.
+    # The unprivileged role the app serves requests as; an owner would silently disable tenant isolation.
     app_db_user: str = "resva_app"
     app_db_password: str = "resva_local_dev"
 
@@ -29,24 +26,18 @@ class Settings(BaseSettings):
             netloc += f":{parts.port}"
         return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
-    # Placeholder -- tokens are trusted by claim alone (see auth_dep.current_user),
-    # so this must be overridden or anyone could forge one. See assert_jwt_secret_configured.
+    # Placeholder: tokens are trusted by claim alone, so anyone could forge one. See assert_jwt_secret_configured.
     jwt_secret: str = _PLACEHOLDER_JWT_SECRET
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 12
 
-    # Sign-in is Google only. This is the OAuth Client ID from Google Cloud
-    # Console -- public by design, it identifies the app, not a secret.
+    # OAuth Client ID from Google Cloud Console: public by design, not a secret.
     google_client_id: str = ""
 
-    # The one account allowed to see and use Settings -> Team (add/remove
-    # users). Every other signed-in user -- including other admins -- never
-    # sees that tab, client or server side.
+    # The one account that sees Settings -> Team; every other user, admins included, never does.
     owner_email: str = "mohamedibrahimpayonner@gmail.com"
 
-    # Dev/test escape hatch: allow the old email+password login. Defaults off,
-    # matching every deployed environment; local dev turns it on explicitly
-    # via .env when there's no Google credentials configured.
+    # Dev/test only: allow email+password login. Off in every deployed environment.
     allow_password_login: bool = False
 
     # Twilio signs every webhook with the account auth token.
@@ -62,14 +53,11 @@ class Settings(BaseSettings):
         "This call may be recorded for quality purposes."
     )
 
-    # Service account used to create and format the Google Sheets that
-    # Leads/Call History export to -- distinct from google_client_id, which
-    # only verifies "Sign in with Google" and cannot write to Drive/Sheets.
+    # Service account that creates the export Sheets; separate from google_client_id, which only verifies sign-in.
     google_service_account_json: str = ""
     google_exports_folder_id: str = ""
 
-    # Call transcripts: AssemblyAI transcribes, Groq summarises. Unset = the
-    # Transcribe button answers with which key is missing.
+    # Call transcripts: AssemblyAI transcribes, Groq summarises. Unset = the Transcribe button names the missing key.
     assemblyai_api_key: str = ""
     groq_api_key: str = ""
 

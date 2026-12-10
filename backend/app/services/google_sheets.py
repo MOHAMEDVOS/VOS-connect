@@ -15,6 +15,8 @@ from googleapiclient.discovery import build
 
 from app.config import get_settings
 
+EXPORT_ROW_LIMIT = 5000
+
 SCOPES = [
     "https://www.googleapis.com/auth/drive",
     "https://www.googleapis.com/auth/spreadsheets",
@@ -127,7 +129,6 @@ def create_formatted_sheet(
     first_data_row = HEADER_ROW_INDEX + 1
 
     requests = [
-        # Title banner: merged, navy background, large white bold text.
         {"mergeCells": {"range": {"sheetId": 0, "startRowIndex": 0, "endRowIndex": 1,
                                    "startColumnIndex": 0, "endColumnIndex": n_cols}, "mergeType": "MERGE_ALL"}},
         {"repeatCell": {
@@ -143,7 +144,6 @@ def create_formatted_sheet(
             "range": {"sheetId": 0, "dimension": "ROWS", "startIndex": 0, "endIndex": 1},
             "properties": {"pixelSize": 36}, "fields": "pixelSize",
         }},
-        # Column header row: navy background, white bold, centered, frozen.
         {"repeatCell": {
             "range": {"sheetId": 0, "startRowIndex": HEADER_ROW_INDEX, "endRowIndex": first_data_row,
                       "startColumnIndex": 0, "endColumnIndex": n_cols},
@@ -189,9 +189,7 @@ def create_formatted_sheet(
                     "fields": "userEnteredFormat(numberFormat,horizontalAlignment)",
                 }})
             elif col.kind in ("status", "flag", "flag_ok"):
-                # shortcut: one repeatCell per colored cell -- fine up to a few
-                # thousand rows (this export is capped at 5000); past that,
-                # grouping contiguous same-color runs would cut request count.
+                # shortcut: one repeatCell per coloured cell; past EXPORT_ROW_LIMIT, group same-colour runs.
                 if col.kind == "status":
                     palette = _STATUS_COLORS
                 elif col.kind == "flag":
@@ -225,9 +223,7 @@ def create_formatted_sheet(
 
     sheets.spreadsheets().batchUpdate(spreadsheetId=sheet_id, body={"requests": requests}).execute()
 
-    # autoResizeDimensions fits columns to content exactly, which reads as
-    # cramped (values touching the next column). Pad every column out by a
-    # fixed margin in a second pass, once the auto-fit widths are known.
+    # autoResize fits content exactly, which looks cramped; pad every column once the widths are known.
     sheet_meta = sheets.spreadsheets().get(
         spreadsheetId=sheet_id, fields="sheets.data.columnMetadata",
     ).execute()

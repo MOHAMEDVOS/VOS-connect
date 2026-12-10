@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, transcriptOf, type CampaignStat, type LeadStatus } from "../api";
+import { api, errorMessage, transcriptOf, type LeadStatus } from "../api";
 import { useAuth } from "../auth";
 import AudioPlayer from "../components/AudioPlayer";
 import TranscriptPanel from "../components/TranscriptPanel";
@@ -9,21 +9,23 @@ import { useConfirm } from "../hooks/useConfirm";
 import { useDebounced } from "../hooks/useDebounced";
 import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
+import { useSheetExport } from "../hooks/useSheetExport";
+import { useStatuses } from "../hooks/useStatuses";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
+import SearchInput from "../components/ui/SearchInput";
 import Select from "../components/ui/Select";
 import SheetsExportButton from "../components/ui/SheetsExportButton";
-import StatusPicker, { statusOptions } from "../components/ui/StatusPicker";
+import StatusPicker from "../components/ui/StatusPicker";
 import {
   Card, Empty, ErrorNote, Spinner, SuccessNote, Td, Th, fmtDuration, fmtPhone, fmtWhen,
 } from "../components/ui";
 
-const SELECT = "rounded-lg border border-b-subtle bg-surface-card px-3 py-2 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]";
-
 export default function Recordings() {
   const { user } = useAuth();
-  const [campaigns, setCampaigns] = useState<CampaignStat[]>([]);
+  const { data: campaignStats } = useLoad(() => api.campaignStats(), []);
+  const campaigns = campaignStats ?? [];
   const [campaignId, setCampaignId] = useState("");
   const [status, setStatus] = useState("");
   const [kind, setKind] = useState("");
@@ -32,23 +34,12 @@ export default function Recordings() {
   const q = useDebounced(search.trim());
   const [mutationError, setMutationError] = useState<string | null>(null);
 
-  useEffect(() => {
-    // Non-fatal: the dropdown just stays empty if this fails.
-    api.campaignStats().then(setCampaigns).catch(() => {});
-  }, []);
-
+  const filters = { campaign_id: campaignId, status, kind, ...rangeParams(range), q };
   const { data: rows, error: loadError, reload: load, setData } = useLoad(
-    () => api.recordings({
-      ...(campaignId ? { campaign_id: campaignId } : {}),
-      ...(status ? { status } : {}),
-      ...(kind ? { kind } : {}),
-      ...rangeParams(range),
-      ...(q ? { q } : {}),
-    }),
+    () => api.recordings(filters),
     [campaignId, status, kind, range.from, range.to, q]
   );
-  const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
-  const options = statusOptions(customStatuses ?? []);
+  const statuses = useStatuses();
 
   const ids = useMemo(() => (rows ?? []).map((r) => r.id), [rows]);
   const { selected, toggle, toggleAll, clear, allSelected } = useSelection(ids);
@@ -71,37 +62,15 @@ export default function Recordings() {
     confirm
   );
 
-  const [exporting, setExporting] = useState(false);
-  const [exportedUrl, setExportedUrl] = useState<string | null>(null);
-
-  async function exportToSheet() {
-    setExporting(true);
-    setExportedUrl(null);
-    try {
-      const { url } = await api.exportRecordingsToSheet({
-        ...(campaignId ? { campaign_id: campaignId } : {}),
-        ...(status ? { status } : {}),
-        ...(kind ? { kind } : {}),
-        ...rangeParams(range),
-        ...(q ? { q } : {}),
-      });
-      setExportedUrl(url);
-      window.open(url, "_blank", "noopener,noreferrer");
-    } catch (e) {
-      setMutationError(e instanceof Error ? e.message : "Could not create the Google Sheet");
-    } finally {
-      setExporting(false);
-    }
-  }
+  const sheet = useSheetExport(() => api.exportRecordingsToSheet(filters), setMutationError);
 
   async function changeStatus(leadId: string, newStatus: LeadStatus) {
     try {
       await api.setLeadStatus(leadId, newStatus);
-      // A lead can have several rows here (one per call/text) -- every row
-      // sharing that lead_id must reflect the change, not just the one clicked.
+      // A lead has one row per call/text here; update every row that shares it.
       setData((prev) => prev?.map((r) => (r.lead_id === leadId ? { ...r, lead_status: newStatus } : r)) ?? prev);
     } catch (e) {
-      setMutationError(e instanceof Error ? e.message : "Could not update status");
+      setMutationError(errorMessage(e, "Could not update status"));
     }
   }
 
@@ -123,7 +92,7 @@ export default function Recordings() {
             className="w-44"
             options={[{ value: "", label: "All campaigns" }, ...campaigns.map((c) => ({ value: c.id, label: c.name }))]}
           />
-          <StatusPicker value={status} options={options} customStatuses={customStatuses} allLabel="All statuses" onChange={setStatus} className="w-44" />
+          <StatusPicker value={status} statuses={statuses} allLabel="All statuses" onChange={setStatus} className="w-44" />
           <Select
             value={kind}
             onChange={setKind}
@@ -136,18 +105,11 @@ export default function Recordings() {
             ]}
           />
           <DateRangePicker value={range} onChange={setRange} note={false} />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search phone number"
-            aria-label="Search by phone number"
-            className={`${SELECT} w-48`}
-          />
+          <SearchInput value={search} onChange={setSearch} />
         </div>
 
         <div className="flex items-center gap-3">
-          <SheetsExportButton onClick={exportToSheet} exporting={exporting} />
+          <SheetsExportButton onClick={sheet.run} exporting={sheet.exporting} />
           {rows && rows.length > 0 && (
             <button
               onClick={toggleAll}
@@ -167,8 +129,8 @@ export default function Recordings() {
       </div>
 
       {mutationError && <ErrorNote message={mutationError} />}
-      {exportedUrl && (
-        <SuccessNote message="Sheet has been exported." url={exportedUrl} linkLabel="Open sheet" />
+      {sheet.url && (
+        <SuccessNote message="Sheet has been exported." url={sheet.url} linkLabel="Open sheet" />
       )}
 
       <Card className="overflow-hidden">
@@ -221,7 +183,7 @@ export default function Recordings() {
                       {r.was_answered === null ? "—" : r.was_answered ? "Yes" : "No"}
                     </Td>
                     <Td onClick={(e) => e.stopPropagation()}>
-                      <StatusPicker value={r.lead_status} options={options} customStatuses={customStatuses} onChange={(s) => changeStatus(r.lead_id, s)} />
+                      <StatusPicker value={r.lead_status} statuses={statuses} onChange={(s) => changeStatus(r.lead_id, s)} />
                     </Td>
                     <Td onClick={(e) => e.stopPropagation()}>
                       {r.audio_url ? <AudioPlayer url={r.audio_url} /> : <span className="text-t-muted">—</span>}

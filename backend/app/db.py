@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 from collections.abc import AsyncIterator
 from uuid import UUID
 
@@ -11,6 +12,11 @@ from app.config import get_settings
 _pool: asyncpg.Pool | None = None
 
 
+async def _use_python_json(conn: asyncpg.Connection) -> None:
+    """jsonb columns read and write as Python values instead of JSON text."""
+    await conn.set_type_codec("jsonb", encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
+
+
 async def init_pool() -> asyncpg.Pool:
     global _pool
     if _pool is None:
@@ -19,6 +25,7 @@ async def init_pool() -> asyncpg.Pool:
             min_size=2,
             max_size=10,
             command_timeout=30,
+            init=_use_python_json,
         )
     return _pool
 

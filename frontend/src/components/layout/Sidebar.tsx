@@ -111,7 +111,6 @@ export function Sidebar() {
       animate(btn, { rotateY: [0, 360], duration: 600, ease: "cubicBezier(0.4, 0, 0.2, 1)" });
     }
 
-    // Swap at 60% of the wipe, so the new palette is revealed by the leading edge.
     setTimeout(() => toggleTheme(), 360);
 
     animate(overlay, {
@@ -145,7 +144,6 @@ export function Sidebar() {
         sidebarCollapsed ? "w-[60px]" : "w-[220px]",
       ].join(" ")}
     >
-      {/* ── Header ── */}
       <div
         className={[
           "flex h-14 shrink-0 items-center border-b border-[var(--b-divider)]",
@@ -193,7 +191,6 @@ export function Sidebar() {
         </motion.button>
       </div>
 
-      {/* ── Nav ── */}
       <nav className="flex-1 min-h-0 overflow-y-auto custom-scrollbar py-2 px-2">
         <motion.div className="space-y-px" variants={navContainer} initial="hidden" animate="show">
           {ITEMS.map((item) => {
@@ -250,7 +247,6 @@ export function Sidebar() {
         </motion.div>
       </nav>
 
-      {/* ── Bottom ── */}
       <div className="shrink-0 border-t border-[var(--b-divider)]">
         <div className="p-2 space-y-px">
           {!sidebarCollapsed ? (

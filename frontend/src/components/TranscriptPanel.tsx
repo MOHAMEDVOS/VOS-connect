@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Intent, type TranscriptInfo } from "../api";
+import { api, errorMessage, type Intent, type TranscriptInfo } from "../api";
 import { useAudioElement } from "../lib/audioRegistry";
 import TranscriptBox from "./TranscriptBox";
 
@@ -32,11 +32,15 @@ export default function TranscriptPanel({
   const [error, setError] = useState<string | null>(null);
   const processing = info?.status === "processing";
 
-  // The job runs on the server; check back until it is no longer processing.
   useEffect(() => {
     if (!processing) return;
     const t = setInterval(() => {
-      api.transcript(contactId).then(setInfo).catch(() => {});
+      api.transcript(contactId)
+        .then((next) => {
+          setInfo(next);
+          setError(null);
+        })
+        .catch((e) => setError(errorMessage(e, "Could not check the transcript")));
     }, 4000);
     return () => clearInterval(t);
   }, [processing, contactId]);
@@ -47,7 +51,7 @@ export default function TranscriptPanel({
     try {
       setInfo(await api.transcribe(contactId));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not start the transcript");
+      setError(errorMessage(e, "Could not start the transcript"));
     } finally {
       setBusy(false);
     }
@@ -58,7 +62,7 @@ export default function TranscriptPanel({
     try {
       setDetail(await api.transcript(contactId));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load the transcript");
+      setError(errorMessage(e, "Could not load the transcript"));
     }
   }
 
