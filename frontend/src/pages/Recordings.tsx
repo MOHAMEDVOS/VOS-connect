@@ -61,7 +61,12 @@ export default function Recordings() {
     confirm
   );
 
-  const sheet = useSheetExport(() => api.exportRecordingsToSheet(filters), setMutationError);
+  // The leads sheet: one row per homeowner. It takes the campaign, status and search filters;
+  // the date range and calls/texts filters have no equivalent there.
+  const sheet = useSheetExport(
+    () => api.exportLeadsToSheet({ campaign_id: campaignId, status, q }),
+    setMutationError
+  );
 
   async function changeStatus(leadId: string, newStatus: LeadStatus) {
     try {
@@ -77,12 +82,7 @@ export default function Recordings() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">Call History</h1>
-        <p className="mt-3 text-[14px] text-t-muted font-medium tracking-tight">
-          Every call and text, across every campaign. Playback is authenticated — links are not shareable.
-        </p>
-      </div>
+      <h1 className="text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">Leads</h1>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">

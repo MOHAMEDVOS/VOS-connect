@@ -5,7 +5,6 @@ import { Spinner } from "./components/ui/Spinner";
 import Login from "./pages/Login";
 import Campaigns from "./pages/Campaigns";
 import CampaignDetail from "./pages/CampaignDetail";
-import Leads from "./pages/Leads";
 import LeadDetail from "./pages/LeadDetail";
 import Recordings from "./pages/Recordings";
 import Settings from "./pages/Settings";
@@ -27,13 +26,14 @@ function Shell() {
   const section = "/" + (location.pathname.split("/")[1] || "campaigns");
 
   return (
-    <AppShell pageKey={section} wide={section === "/recordings"}>
+    <AppShell pageKey={section} wide={location.pathname === "/leads"}>
       <Routes>
         <Route path="/campaigns" element={<Campaigns />} />
         <Route path="/campaigns/:id" element={<CampaignDetail />} />
-        <Route path="/leads" element={<Leads />} />
         <Route path="/leads/:id" element={<LeadDetail />} />
-        <Route path="/recordings" element={<Recordings />} />
+        <Route path="/leads" element={<Recordings />} />
+        {/* The page was called Call History at /recordings; keep old bookmarks working. */}
+        <Route path="/recordings" element={<Navigate to="/leads" replace />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/campaigns" replace />} />
       </Routes>

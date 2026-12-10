@@ -5,7 +5,6 @@ import { animate } from "animejs";
 import {
   LayoutDashboard,
   Phone,
-  PlayCircle,
   Settings,
   LogOut,
   ChevronRight,
@@ -54,7 +53,6 @@ interface NavItem {
 const ITEMS: NavItem[] = [
   { to: "/campaigns", label: "Campaigns", icon: <LayoutDashboard size={15} /> },
   { to: "/leads", label: "Leads", icon: <Phone size={15} /> },
-  { to: "/recordings", label: "Call History", icon: <PlayCircle size={15} /> },
   { to: "/settings", label: "Settings", icon: <Settings size={15} /> },
 ];
 

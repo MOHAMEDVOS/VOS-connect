@@ -4,9 +4,8 @@ Twilio URLs need account credentials to play, so they're proxied through this
 app instead of shipping those credentials to the browser.
 """
 
-import asyncio
 import logging
-from datetime import UTC, date, datetime, timedelta
+from datetime import date
 from uuid import UUID
 
 import httpx
@@ -17,7 +16,6 @@ from app.models.schemas import BulkDeleteRequest
 from app.services import twilio_client
 from app.services.phone import phone_search_clause
 from app.services.auth_dep import CurrentUser, current_user, require_admin
-from app.services.google_sheets import EXPORT_ROW_LIMIT, Column, create_formatted_sheet
 from app.services.responses import audio_url, deleted_and_skipped, ok
 
 log = logging.getLogger(__name__)
@@ -27,7 +25,7 @@ router = APIRouter(prefix="/api/recordings", tags=["recordings"])
 
 
 class RecordingFilters:
-    """The query filters the list and the Sheets export share."""
+    """The Call History list's query filters."""
 
     def __init__(
         self,
@@ -103,31 +101,6 @@ async def list_recordings(
             d["audio_url"] = audio_url(d["id"])
         out.append(d)
     return ok(out)
-
-
-@router.get("/export")
-async def export_recordings(user: CurrentUser = Depends(current_user), filters: RecordingFilters = Depends()):
-    rows = await _fetch(user.tenant_id, filters, EXPORT_ROW_LIMIT + 1)
-    truncated = len(rows) > EXPORT_ROW_LIMIT
-    rows = rows[:EXPORT_ROW_LIMIT]
-    columns = [
-        Column("Phone", "phone"), Column("Campaign", "text"), Column("Type", "text"), Column("Answered", "flag_ok"),
-        Column("First Contact", "datetime"), Column("Last Contact", "datetime"),
-        Column("Duration", "text"), Column("Status", "status"),
-    ]
-    data_rows = [
-        [r["phone_e164"], r["campaign_name"], r["kind"].upper(), r["was_answered"],
-         r["occurred_at"], r["occurred_at"] + timedelta(seconds=r["duration_seconds"] or 0),
-         _fmt_duration(r["duration_seconds"]), r["lead_status"]]
-        for r in rows
-    ]
-    name = f"VOS Connect Call History — {datetime.now(UTC):%Y-%m-%d %H:%M}"
-    url = await asyncio.to_thread(create_formatted_sheet, name, columns, data_rows, user.email)
-    return ok({"url": url, "truncated": truncated})
-
-
-def _fmt_duration(seconds: int | None) -> str:
-    return f"{seconds // 60}:{seconds % 60:02d}" if seconds else ""
 
 
 @router.get("/{contact_id}/audio")

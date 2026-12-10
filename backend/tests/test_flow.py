@@ -1429,12 +1429,6 @@ leads_url = r.json()["data"]["url"]
 check("leads export returns a real Sheets URL", bool(SHEET_URL_RE.match(leads_url)), leads_url)
 created_sheet_ids.append(_sheet_id_from_url(leads_url))
 
-r = client.get("/api/recordings/export", headers=hdr_real)
-check("call history export creates a Google Sheet", r.status_code == 200 and r.json()["success"], r.json())
-recordings_url = r.json()["data"]["url"]
-check("call history export returns a real Sheets URL", bool(SHEET_URL_RE.match(recordings_url)), recordings_url)
-created_sheet_ids.append(_sheet_id_from_url(recordings_url))
-
 # A campaign name with a comma or a leading "=" is a CSV/formula-injection risk for a
 # delimited file -- a Sheet writes each field as its own cell, so this must just work.
 psql(f"UPDATE campaigns SET name = '=1+1, Inc.' WHERE id = '{CAMP_C}'")

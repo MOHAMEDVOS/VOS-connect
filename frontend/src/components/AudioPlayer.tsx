@@ -10,7 +10,7 @@ const BAR_COUNT = 60;
  *  instead of random noise -- reads more like a real waveform. */
 const BARS = Array.from({ length: BAR_COUNT }, (_, i) => Math.max(18, Math.sin(i * 0.4) * 35 + 65));
 
-/** Full waveform player for a recording (lead page). The Call History rows use RingPlayer. */
+/** Full waveform player for a recording (lead page). The Leads table rows use RingPlayer. */
 export default function AudioPlayer({ url }: { url: string }) {
   const { src, loading, error, load, playing, current, duration, togglePlay, seek, audioRef, audioProps } =
     useRecording(url);

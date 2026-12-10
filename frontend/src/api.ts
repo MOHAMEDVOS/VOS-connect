@@ -138,11 +138,6 @@ export const api = {
     request<User>("/auth/users", { method: "POST", body: JSON.stringify(body) }),
   removeUser: (id: string) =>
     request<{ id: string }>(`/auth/users/${id}`, { method: "DELETE" }),
-  bulkDeleteLeads: (ids: string[]) =>
-    request<BulkDeleteResult>("/leads/bulk-delete", {
-      method: "POST",
-      body: JSON.stringify({ ids }),
-    }),
   bulkDeleteCampaigns: (ids: string[]) =>
     request<BulkDeleteCampaignsResult>("/campaigns/bulk-delete", {
       method: "POST",
@@ -160,9 +155,6 @@ export const api = {
     }),
   exportLeadsToSheet: (params: { campaign_id?: string; status?: string; q?: string } = {}) =>
     request<SheetExport>(`/leads/export${toQuery(params)}`),
-  exportRecordingsToSheet: (params: {
-    campaign_id?: string; status?: string; kind?: string; date_from?: string; date_to?: string; q?: string;
-  } = {}) => request<SheetExport>(`/recordings/export${toQuery(params)}`),
   leadStatuses: () => request<CustomStatus[]>("/lead-statuses"),
   createLeadStatus: (name: string, color: string, description?: string) =>
     request<CustomStatus>("/lead-statuses", {

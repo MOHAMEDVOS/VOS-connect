@@ -9,7 +9,7 @@ import TranscriptText from "./TranscriptText";
 import { fmtDuration, fmtPhone, fmtWhen } from "./ui";
 import StatusPicker from "./ui/StatusPicker";
 
-/** Number of columns in the Call History table; the detail row spans all of them. */
+/** Number of columns in the Leads table; the detail row spans all of them. */
 export const CALL_COLUMNS = 10;
 
 const TD = "px-3 py-2 align-middle text-[13px]";
