@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
+import { createPortal } from "react-dom";
 import { Button } from "./Button";
 
 interface Props {
@@ -10,7 +11,8 @@ interface Props {
 
 /** In-page replacement for window.confirm, styled to match the app. */
 export function ConfirmDialog({ open, message, onConfirm, onCancel }: Props) {
-  return (
+  // Portal: see AddNumberWizard -- the animated page wrapper would crop a fixed overlay.
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -36,6 +38,7 @@ export function ConfirmDialog({ open, message, onConfirm, onCancel }: Props) {
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

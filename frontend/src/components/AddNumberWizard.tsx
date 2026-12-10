@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { api, type AvailableNumber, type CampaignStat } from "../api";
 import { ErrorNote, fmtPhone } from "./ui";
 
@@ -73,7 +74,9 @@ export default function AddNumberWizard({
   const input =
     "w-full rounded-lg border border-b-subtle px-3 py-2 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]";
 
-  return (
+  // Portal: the page wrapper animates `filter`, which turns it into the containing
+  // block for fixed children and crops the overlay to the page height.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-surface-page/80 backdrop-blur-sm p-6">
       <div className="w-full max-w-lg rounded-xl bg-surface-card shadow-card">
         <div className="flex items-center justify-between border-b border-b-subtle px-6 py-4">
@@ -336,6 +339,7 @@ export default function AddNumberWizard({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

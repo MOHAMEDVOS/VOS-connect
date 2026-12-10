@@ -62,3 +62,10 @@ asset before this goes in front of customers.
 The entrance is an anime.js timeline and every element starts at `opacity: 0`,
 so a `reveal()` failsafe force-shows the card after 3s and on
 `prefers-reduced-motion`. Without it, any animation failure leaves a blank page.
+
+### Pop-ups and page transitions
+`AppShell` animates every page inside a `motion.div`. Any `filter`, `transform`,
+`perspective` or `backdrop-filter` left on an ancestor turns it into the containing
+block for `position: fixed`, so a modal gets cropped to the page height. Never put
+`filter` in the page transition, and render every modal/overlay with
+`createPortal(..., document.body)` (see `AddNumberWizard`, `ConfirmDialog`).
