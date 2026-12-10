@@ -89,11 +89,8 @@ export const api = {
     request<Campaign>("/campaigns", { method: "POST", body: JSON.stringify(body) }),
   updateCampaign: (id: string, body: Partial<NewCampaign>) =>
     request<Campaign>(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  leads: (params: { campaign_id?: string; status?: string; needs_attention?: boolean; q?: string } = {}) =>
-    request<Lead[]>(`/leads${toQuery({
-      ...params,
-      needs_attention: params.needs_attention === undefined ? undefined : String(params.needs_attention),
-    })}`),
+  leads: (params: { campaign_id?: string; status?: string; q?: string } = {}) =>
+    request<Lead[]>(`/leads${toQuery(params)}`),
   lead: (id: string) => request<LeadDetail>(`/leads/${id}`),
   transcribe: (contactId: string) =>
     request<TranscriptInfo>(`/recordings/${contactId}/transcribe`, { method: "POST" }),
@@ -152,11 +149,8 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status, note: note || null }),
     }),
-  exportLeadsToSheet: (params: { campaign_id?: string; status?: string; needs_attention?: boolean; q?: string } = {}) =>
-    request<{ url: string }>(`/leads/export${toQuery({
-      ...params,
-      needs_attention: params.needs_attention === undefined ? undefined : String(params.needs_attention),
-    })}`),
+  exportLeadsToSheet: (params: { campaign_id?: string; status?: string; q?: string } = {}) =>
+    request<{ url: string }>(`/leads/export${toQuery(params)}`),
   exportRecordingsToSheet: (params: {
     campaign_id?: string; status?: string; kind?: string; date_from?: string; date_to?: string; q?: string;
   } = {}) => request<{ url: string }>(`/recordings/export${toQuery(params)}`),
@@ -176,6 +170,21 @@ export const BUILTIN_STATUSES = ["new", "interested", "not interested", "needs f
 export type LeadStatus = string;
 
 export type CustomStatus = { id: string; name: string; color: string };
+
+/** One answer to "what colour is this status": fixed for built-ins, chosen in Settings for custom ones. */
+export const statusColor = (name: string, custom?: CustomStatus[] | null): string | undefined =>
+  BUILTIN_STATUS_COLORS[name] ?? custom?.find((c) => c.name === name)?.color;
+
+/** The built-in statuses can't be edited, so their colours are fixed here -- one
+ *  place for the filter chips and the badges. Each is distinct from the others and
+ *  from the red "Needs attention" alert. */
+export const BUILTIN_STATUS_COLORS: Record<string, string> = {
+  new: "#2563eb",
+  interested: "#0f9d58",
+  "not interested": "#64748b",
+  "needs follow-up": "#d97706",
+  "needs manual review": "#7c3aed",
+};
 
 export const STATUS_COLORS = [
   "#2563eb", "#0f9d58", "#d97706", "#dc2626",
@@ -236,6 +245,8 @@ export interface CampaignStat {
   leads: number;
   interested: number;
   not_interested: number;
+  /** Leads per status name, only statuses that have any. */
+  by_status: Record<string, number>;
   calls: number;
   texts: number;
   answered: number;

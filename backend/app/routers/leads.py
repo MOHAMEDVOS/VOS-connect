@@ -72,7 +72,7 @@ async def list_leads(
             ) lc ON true
             {clause}
             GROUP BY l.id, c.name, lc.kind, lc.was_answered
-            ORDER BY l.last_contact_at DESC
+            ORDER BY {NEEDS_ATTENTION_SQL} DESC, l.last_contact_at DESC
             LIMIT ${len(args) - 1} OFFSET ${len(args)}
             """,
             *args,
@@ -119,7 +119,7 @@ async def export_leads(
             ) lc ON true
             {clause}
             GROUP BY l.id, c.name, lc.kind, lc.was_answered
-            ORDER BY l.last_contact_at DESC
+            ORDER BY {NEEDS_ATTENTION_SQL} DESC, l.last_contact_at DESC
             LIMIT 5000
             """,
             *args,

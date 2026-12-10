@@ -252,6 +252,29 @@ r = client.post("/api/numbers/purchase", headers=hdr,
 check("purchasing a bad phone number is rejected", r.status_code == 422, r.json())
 check("error keeps the old message", "Invalid phone number" in r.json().get("error", ""), r.json())
 
+for typo in ("602555019", "123456789012", "+1 602 555 019"):
+    r = client.patch(f"/api/numbers/{num_id}", headers=hdr, json={"destination_e164": typo})
+    check(f"mistyped forwarding number {typo!r} is rejected", r.status_code == 422, r.json())
+dest_after = psql_value(f"SELECT destination_e164 FROM tracking_numbers WHERE id='{num_id}'")
+check("destination unchanged after the typos", dest_after == "+15551110000", dest_after)
+for ok_input, expected in (("(602) 555-0199", "+16025550199"), ("+44 20 7946 0958", "+442079460958"),
+                           ("+15551110000", "+15551110000")):
+    r = client.patch(f"/api/numbers/{num_id}", headers=hdr, json={"destination_e164": ok_input})
+    check(f"real number {ok_input!r} is saved as {expected}",
+          r.status_code == 200 and r.json()["data"]["destination_e164"] == expected, r.json())
+
+psql(f"""INSERT INTO tracking_numbers (tenant_id,campaign_id,phone_e164,destination_e164,is_active)
+         VALUES ('{TENANT_A}','{CAMP_A}','+15559997777','+15551110000',false)""")
+released_id = psql_value("SELECT id FROM tracking_numbers WHERE phone_e164='+15559997777'")
+for body in ({"record_calls": False}, {"destination_e164": "+15552223333"}, {"is_active": True}):
+    r = client.patch(f"/api/numbers/{released_id}", headers=hdr, json=body)
+    check(f"released number refuses {list(body)[0]}", r.status_code == 409, r.json())
+check("released number stays released",
+      psql_value(f"SELECT is_active FROM tracking_numbers WHERE id='{released_id}'") == "f")
+r = client.patch("/api/numbers/99999999-9999-9999-9999-999999999999", headers=hdr, json={"record_calls": False})
+check("unknown number is still 404, not 409", r.status_code == 404, r.status_code)
+psql(f"DELETE FROM tracking_numbers WHERE id='{released_id}'")
+
 r = client.get("/api/stats/campaigns/99999999-9999-9999-9999-999999999999", headers=hdr)
 check("stats for an unknown campaign is 404, not a hung loading state", r.status_code == 404, r.status_code)
 
@@ -505,6 +528,9 @@ check("the missed-call lead is in the flagged list",
 r = client.get("/api/leads", headers=hdr)
 row = next(x for x in r.json()["data"] if x["id"] == missed_lead_id)
 check("a lead whose last contact was a missed call is flagged", row["needs_attention"] is True, row)
+flags = [x["needs_attention"] for x in r.json()["data"]]
+check("flagged leads are listed first, so the first row is the flagged one",
+      flags[0] is True and flags == sorted(flags, reverse=True), flags)
 
 r = client.get(f"/api/leads?campaign_id={CAMP_C}&needs_attention=true", headers=hdr)
 check("needs_attention composes with campaign_id",
@@ -553,6 +579,14 @@ r = client.get(f"/api/stats/campaigns/{CAMP_D}?date_from=2026-02-01", headers=hd
 check("single-campaign stats accept a range", r.status_code == 200 and r.json()["data"]["leads"] == 1, r.json())
 r = client.get("/api/stats/campaigns?date_from=2026-03-01&date_to=2026-02-01", headers=hdr)
 check("From after To is rejected", r.status_code == 422 and r.json()["success"] is False, r.json())
+
+psql(f"UPDATE leads SET status = 'needs follow-up' WHERE id = '{LEAD_D2}'")
+s = stat_d()
+check("by_status counts every status that has leads", s["by_status"] == {"new": 1, "needs follow-up": 1}, s["by_status"])
+check("by_status adds up to leads", sum(s["by_status"].values()) == s["leads"], s)
+check("by_status follows the date range", stat_d("?date_from=2026-02-01&date_to=2026-02-28")["by_status"] == {"needs follow-up": 1})
+check("a quiet range has an empty by_status", stat_d("?date_from=2026-03-01&date_to=2026-03-31")["by_status"] == {})
+psql(f"UPDATE leads SET status = 'new' WHERE id = '{LEAD_D2}'")
 
 r = client.get("/api/stats/summary?date_from=2026-02-01&date_to=2026-02-28", headers=hdr).json()["data"]
 check("summary honours the range", (r["leads"], r["calls"], r["texts"]) == (1, 1, 1), r)

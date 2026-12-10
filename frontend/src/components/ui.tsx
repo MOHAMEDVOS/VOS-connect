@@ -1,6 +1,7 @@
 import type { ThHTMLAttributes, TdHTMLAttributes } from "react";
 import { motion } from "framer-motion";
-import type { LeadStatus } from "../api";
+import { BUILTIN_STATUS_COLORS, type LeadStatus } from "../api";
+import { statusTint } from "../lib/statusStyle";
 
 /* Re-exported so pages keep a single import path while the real
    implementations live in components/ui/* alongside the rest of the kit. */
@@ -49,28 +50,18 @@ export function StatTile({
   );
 }
 
-const STATUS_STYLE: Record<LeadStatus, { bg: string; fg: string; label: string }> = {
-  // Status colours are reserved and always ship with their label, never colour alone.
-  new: { bg: "var(--surface-soft)", fg: "var(--t-muted)", label: "New" },
-  interested: { bg: "var(--badge-bg)", fg: "var(--badge-text)", label: "Interested" },
-  "not interested": { bg: "var(--semantic-error-bg)", fg: "var(--semantic-error)", label: "Not interested" },
-  "needs follow-up": { bg: "var(--semantic-warning-bg)", fg: "var(--t-primary)", label: "Needs follow-up" },
-  "needs manual review": { bg: "var(--surface-strong)", fg: "var(--t-primary)", label: "Needs manual review" },
-};
-
 export function StatusBadge({ status, color }: { status: LeadStatus; color?: string }) {
-  const s = STATUS_STYLE[status] ?? (color
-    ? { bg: color + "22", fg: color, label: status[0].toUpperCase() + status.slice(1) }
-    : { ...STATUS_STYLE.new, label: status[0].toUpperCase() + status.slice(1) });
+  // Colour always ships with its label, never alone. Unknown + no colour = neutral slate.
+  const c = BUILTIN_STATUS_COLORS[status] ?? color ?? "#64748b";
   return (
     <motion.span
       initial={{ scale: 0.7, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
       transition={{ type: "spring", stiffness: 500, damping: 22 }}
-      className="inline-flex items-center rounded-full px-[10px] py-0.5 text-[12px] font-medium"
-      style={{ background: s.bg, color: s.fg }}
+      className="inline-flex items-center rounded-full px-[10px] py-0.5 text-[12px] font-semibold"
+      style={{ ...statusTint(c), borderWidth: 1, borderStyle: "solid" }}
     >
-      {s.label}
+      {status[0].toUpperCase() + status.slice(1)}
     </motion.span>
   );
 }

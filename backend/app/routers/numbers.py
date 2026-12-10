@@ -110,13 +110,20 @@ async def update_number(
 
     sets = build_set_clause(fields)
     async with tenant_tx(user.tenant_id) as conn:
+        # A released number is gone from Twilio, so editing or re-enabling it
+        # here would only make this app claim a number we no longer own.
         row = await conn.fetchrow(
-            f"""UPDATE tracking_numbers SET {sets} WHERE id = $1
+            f"""UPDATE tracking_numbers SET {sets} WHERE id = $1 AND is_active
                 RETURNING id, name, phone_e164, destination_e164, is_active,
                           whisper_message, record_calls, forward_sms, campaign_id""",
             number_id, *fields.values(),
         )
+        exists = row is not None or await conn.fetchval(
+            "SELECT true FROM tracking_numbers WHERE id = $1", number_id
+        )
     if row is None:
+        if exists:
+            raise HTTPException(status.HTTP_409_CONFLICT, "This number was released and can no longer be changed")
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Number not found")
     return ok(dict(row))
 

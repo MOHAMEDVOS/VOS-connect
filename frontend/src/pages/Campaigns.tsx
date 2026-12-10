@@ -1,25 +1,36 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type CampaignStat } from "../api";
+import { api, BUILTIN_STATUSES, statusColor, type CampaignStat, type CustomStatus } from "../api";
 import { useLoad } from "../hooks/useLoad";
 import BusiestTimes from "../components/BusiestTimes";
+import Select from "../components/ui/Select";
 import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
 import {
   Card, Empty, ErrorNote, Rate, Spinner, StatTile, STAGE, Td, Th, answeredSub, fmtDuration, fmtPct,
 } from "../components/ui";
 
 /** Mailed is excluded from the chart -- at 10-100x the other values it would
- *  flatten them on a shared scale. Not interested uses the reserved status red, not the
- *  funnel ramp, since it's a triage outcome, not a funnel step. */
-function MiniFunnelChart({ stat }: { stat: CampaignStat }) {
-  const notInterestedRate = stat.leads > 0 ? stat.not_interested / stat.leads : null;
-  const bars = [
+ *  flatten them on a shared scale. After "Contacted" there is one bar per status that has
+ *  leads (so the bars add up), in the same colour as that status's badge. Interested and
+ *  Not interested always show, even at zero. */
+function chartBars(stat: CampaignStat, custom: CustomStatus[] | null) {
+  const order = [...BUILTIN_STATUSES, ...(custom ?? []).map((c) => c.name), ...Object.keys(stat.by_status)];
+  const names = [...new Set(order)].filter(
+    (n) => (stat.by_status[n] ?? 0) > 0 || n === "interested" || n === "not interested"
+  );
+  return [
     { label: "Contacted", value: stat.leads, color: "var(--chart-primary)" },
-    { label: "Interested", value: stat.interested, color: STAGE.interested },
-    { label: "Not interested", value: stat.not_interested, color: "var(--chart-negative)" },
+    ...names.map((n) => ({
+      label: n[0].toUpperCase() + n.slice(1),
+      value: stat.by_status[n] ?? 0,
+      color: statusColor(n, custom) ?? "#64748b",
+    })),
   ];
+}
+
+function MiniFunnelChart({ stat, custom }: { stat: CampaignStat; custom: CustomStatus[] | null }) {
+  const bars = chartBars(stat, custom);
   const max = Math.max(...bars.map((b) => b.value), 1);
-  const CHART_H = 120;
 
   return (
     <div>
@@ -31,40 +42,32 @@ function MiniFunnelChart({ stat }: { stat: CampaignStat }) {
         {stat.leads.toLocaleString()} of {stat.mailed_count.toLocaleString()} mailed
       </div>
 
-      <div className="mt-5 flex items-end justify-between gap-3" style={{ height: CHART_H }}>
+      <div className="mt-5 flex flex-col gap-2.5">
         {bars.map((b) => (
-          <div key={b.label} className="flex flex-1 flex-col items-center gap-1.5">
-            <span className="tabular text-[12px] font-semibold text-t-primary">
+          <div key={b.label} className="flex items-center gap-3">
+            <span className="w-24 shrink-0 text-[12px] leading-tight text-t-secondary">{b.label}</span>
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-soft">
+              <div
+                className="h-full rounded-full transition-[width] duration-300"
+                style={{ width: `${(b.value / max) * 100}%`, background: b.color }}
+              />
+            </div>
+            <span className="tabular w-8 shrink-0 text-right text-[12px] font-semibold text-t-primary">
               {b.value.toLocaleString()}
             </span>
-            <div
-              className="w-full max-w-6 rounded-t-[4px] transition-[height] duration-300"
-              style={{
-                height: Math.max((b.value / max) * (CHART_H - 28), b.value > 0 ? 4 : 2),
-                background: b.value > 0 ? b.color : "var(--surface-soft)",
-              }}
-            />
           </div>
-        ))}
-      </div>
-      <div className="mt-2 flex justify-between gap-3">
-        {bars.map((b) => (
-          <span key={b.label} className="flex-1 text-center text-[11px] text-t-muted">
-            {b.label}
-          </span>
         ))}
       </div>
 
       <div className="mt-5 flex flex-col gap-2 border-t border-b-divider pt-4">
-        <div className="flex items-center justify-between text-[13px]">
-          <span className="text-t-muted">Interested rate</span>
-          <span className="tabular font-medium text-t-primary">{fmtPct(stat.interested_rate)}</span>
-        </div>
-        <div className="flex items-center justify-between text-[13px]">
-          <span className="text-t-muted">Not interested rate</span>
-          <span className="tabular font-medium text-[var(--chart-negative)]">{fmtPct(notInterestedRate)}</span>
-        </div>
-
+        {bars.slice(1).map((b) => (
+          <div key={b.label} className="flex items-center justify-between text-[13px]">
+            <span className="text-t-muted">{b.label} rate</span>
+            <span className="tabular font-medium text-t-primary">
+              {fmtPct(stat.leads > 0 ? b.value / stat.leads : null)}
+            </span>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -81,6 +84,7 @@ export default function Campaigns() {
     [range.from, range.to]
   );
   const [summary, rows, busiest] = data ?? [null, null, null];
+  const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
 
   const activeId = selectedId || rows?.[0]?.id || "";
   const selected = rows?.find((c) => c.id === activeId) ?? rows?.[0];
@@ -173,19 +177,16 @@ export default function Campaigns() {
           <Card className="p-5">
             <label className="flex flex-col gap-1.5">
               <span className="mono-label">Viewing</span>
-              <select
+              <Select
                 value={activeId}
-                onChange={(e) => setSelectedId(e.target.value)}
-                className="rounded-md border border-b-subtle bg-surface-input px-2.5 py-2 text-[13px] font-medium text-t-primary outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]"
-              >
-                {rows.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
+                onChange={setSelectedId}
+                ariaLabel="Campaign to view"
+                options={rows.map((c) => ({ value: c.id, label: c.name }))}
+              />
             </label>
 
             <div className="mt-5">
-              {selected && <MiniFunnelChart stat={selected} />}
+              {selected && <MiniFunnelChart stat={selected} custom={customStatuses} />}
             </div>
           </Card>
         )}

@@ -1,12 +1,13 @@
 import { type FormEvent, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { type LeadStatus, api, transcriptOf } from "../api";
+import { type LeadStatus, api, statusColor, transcriptOf } from "../api";
 import { useAuth } from "../auth";
 import { useLoad } from "../hooks/useLoad";
 import AudioPlayer from "../components/AudioPlayer";
 import TranscriptPanel from "../components/TranscriptPanel";
 import { useConfirm } from "../hooks/useConfirm";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import ColorChip from "../components/ui/ColorChip";
 import { statusOptions } from "../components/ui/StatusPicker";
 import {
   Card, ErrorNote, Spinner, StatusBadge, fmtDuration, fmtPhone, fmtWhen,
@@ -78,7 +79,7 @@ export default function LeadDetail() {
         <h1 className="tabular text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">
           {fmtPhone(lead.phone_e164)}
         </h1>
-        <StatusBadge status={lead.status} color={customStatuses?.find((s) => s.name === lead.status)?.color} />
+        <StatusBadge status={lead.status} color={statusColor(lead.status, customStatuses)} />
       </header>
       <p className="text-[14px] text-t-muted font-medium tracking-tight">
         {lead.campaign_name} · first contact {fmtWhen(lead.first_contact_at)}
@@ -95,18 +96,15 @@ export default function LeadDetail() {
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {options.map((s) => (
-            <button
+            <ColorChip
               key={s}
               disabled={saving}
               onClick={() => setStatus(s)}
-              className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${
-                lead.status === s
-                  ? "bg-accent text-[var(--t-on-primary)]"
-                  : "border border-b-subtle bg-surface-card text-t-secondary transition-colors hover:bg-[var(--hover-overlay)]"
-              }`}
+              color={statusColor(s, customStatuses)}
+              active={lead.status === s}
             >
               {s[0].toUpperCase() + s.slice(1)}
-            </button>
+            </ColorChip>
           ))}
         </div>
       </Card>

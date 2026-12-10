@@ -8,6 +8,7 @@ import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import SheetsExportButton from "../components/ui/SheetsExportButton";
 import StatusPicker, { statusOptions } from "../components/ui/StatusPicker";
 import {
   Card, Empty, ErrorNote, Spinner, SuccessNote, Td, Th, fmtPhone, fmtWhen,
@@ -17,7 +18,6 @@ export default function Leads() {
   const [params, setParams] = useSearchParams();
   const status = params.get("status") ?? "";
   const campaignId = params.get("campaign_id") ?? undefined;
-  const needsAttention = params.get("needs_attention") === "true";
 
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -27,14 +27,12 @@ export default function Leads() {
     () => api.leads({
       ...(status ? { status } : {}),
       ...(campaignId ? { campaign_id: campaignId } : {}),
-      ...(needsAttention ? { needs_attention: true } : {}),
       ...(q ? { q } : {}),
     }),
-    [status, campaignId, needsAttention, q]
+    [status, campaignId, q]
   );
   const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
   const options = statusOptions(customStatuses ?? []);
-  const filters = [{ key: "", label: "All" }, ...options.map((s) => ({ key: s, label: s[0].toUpperCase() + s.slice(1) }))];
 
   const ids = useMemo(() => (rows ?? []).map((l) => l.id), [rows]);
   const { selected, toggle, toggleAll, clear, allSelected } = useSelection(ids);
@@ -61,7 +59,6 @@ export default function Leads() {
       const { url } = await api.exportLeadsToSheet({
         ...(status ? { status } : {}),
         ...(campaignId ? { campaign_id: campaignId } : {}),
-        ...(needsAttention ? { needs_attention: true } : {}),
         ...(q ? { q } : {}),
       });
       setExportedUrl(url);
@@ -93,37 +90,17 @@ export default function Leads() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {filters.map((f) => (
-            <button
-              key={f.key}
-              onClick={() => {
-                const next = new URLSearchParams(params);
-                f.key ? next.set("status", f.key) : next.delete("status");
-                setParams(next, { replace: true });
-              }}
-              className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
-                status === f.key
-                  ? "bg-accent text-[var(--t-on-primary)]"
-                  : "border border-b-subtle bg-surface-card text-t-secondary transition-colors hover:bg-[var(--hover-overlay)]"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-          <button
-            onClick={() => {
+          <StatusPicker
+            value={status}
+            options={options}
+            customStatuses={customStatuses}
+            allLabel="All statuses"
+            onChange={(s) => {
               const next = new URLSearchParams(params);
-              needsAttention ? next.delete("needs_attention") : next.set("needs_attention", "true");
+              s ? next.set("status", s) : next.delete("status");
               setParams(next, { replace: true });
             }}
-            className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
-              needsAttention
-                ? "bg-[var(--semantic-error)] text-[var(--t-on-primary)]"
-                : "border border-b-subtle bg-surface-card text-t-secondary transition-colors hover:bg-[var(--hover-overlay)]"
-            }`}
-          >
-            Needs attention
-          </button>
+          />
         </div>
 
         <div className="flex items-center gap-3">
@@ -135,13 +112,7 @@ export default function Leads() {
             aria-label="Search by phone number"
             className="w-48 rounded-lg border border-b-subtle bg-surface-card px-3 py-1.5 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]"
           />
-          <button
-            onClick={exportToSheet}
-            disabled={exporting}
-            className="rounded-full border border-b-subtle bg-surface-card px-3.5 py-1.5 text-sm font-medium text-t-secondary transition-colors hover:bg-[var(--hover-overlay)] disabled:opacity-60"
-          >
-            {exporting ? "Exporting…" : "Export to Google Sheets"}
-          </button>
+          <SheetsExportButton onClick={exportToSheet} exporting={exporting} />
           {rows && rows.length > 0 && (
             <button
               onClick={toggleAll}
@@ -220,7 +191,7 @@ export default function Leads() {
                     <Td className="text-t-muted">{fmtWhen(l.first_contact_at)}</Td>
                     <Td className="text-t-muted">{fmtWhen(l.last_contact_at)}</Td>
                     <Td onClick={(e) => e.stopPropagation()}>
-                      <StatusPicker value={l.status} options={options} onChange={(s) => changeStatus(l.id, s)} />
+                      <StatusPicker value={l.status} options={options} customStatuses={customStatuses} onChange={(s) => changeStatus(l.id, s)} />
                     </Td>
                   </tr>
                 ))}

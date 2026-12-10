@@ -9,10 +9,24 @@ from pydantic_core import PydanticCustomError
 from app.services.phone import to_e164
 
 
+def _is_dialable(raw: str, normalized: str) -> bool:
+    """to_e164 guesses so inbound webhooks never fail; a number a person types in
+    must be real, or every call to it rings a dead line with no error.
+    No "+": must be a US number (10 digits, or 11 with a leading 1).
+    With "+": 8-15 digits, and +1 means exactly 11."""
+    digits = normalized[1:]
+    if raw.strip().startswith("+"):
+        return 8 <= len(digits) <= 15 and (not digits.startswith("1") or len(digits) == 11)
+    return len(digits) == 11 and digits.startswith("1")
+
+
 def _as_e164(raw: str) -> str:
     normalized = to_e164(raw)
-    if normalized is None:
-        raise PydanticCustomError("invalid_phone", "Invalid phone number")
+    if normalized is None or not _is_dialable(raw, normalized):
+        raise PydanticCustomError(
+            "invalid_phone",
+            "Invalid phone number. Use 10 digits, or start with + for another country.",
+        )
     return normalized
 
 

@@ -11,6 +11,9 @@ import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
+import Select from "../components/ui/Select";
+import SheetsExportButton from "../components/ui/SheetsExportButton";
 import StatusPicker, { statusOptions } from "../components/ui/StatusPicker";
 import {
   Card, Empty, ErrorNote, Spinner, SuccessNote, Td, Th, fmtDuration, fmtPhone, fmtWhen,
@@ -24,8 +27,7 @@ export default function Recordings() {
   const [campaignId, setCampaignId] = useState("");
   const [status, setStatus] = useState("");
   const [kind, setKind] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [range, setRange] = useState<Range>(ALL_TIME);
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim());
   const [mutationError, setMutationError] = useState<string | null>(null);
@@ -40,11 +42,10 @@ export default function Recordings() {
       ...(campaignId ? { campaign_id: campaignId } : {}),
       ...(status ? { status } : {}),
       ...(kind ? { kind } : {}),
-      ...(dateFrom ? { date_from: dateFrom } : {}),
-      ...(dateTo ? { date_to: dateTo } : {}),
+      ...rangeParams(range),
       ...(q ? { q } : {}),
     }),
-    [campaignId, status, kind, dateFrom, dateTo, q]
+    [campaignId, status, kind, range.from, range.to, q]
   );
   const { data: customStatuses } = useLoad(() => api.leadStatuses(), []);
   const options = statusOptions(customStatuses ?? []);
@@ -81,8 +82,7 @@ export default function Recordings() {
         ...(campaignId ? { campaign_id: campaignId } : {}),
         ...(status ? { status } : {}),
         ...(kind ? { kind } : {}),
-        ...(dateFrom ? { date_from: dateFrom } : {}),
-        ...(dateTo ? { date_to: dateTo } : {}),
+        ...rangeParams(range),
         ...(q ? { q } : {}),
       });
       setExportedUrl(url);
@@ -116,37 +116,26 @@ export default function Recordings() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <select value={campaignId} onChange={(e) => setCampaignId(e.target.value)} className={SELECT}>
-            <option value="">All campaigns</option>
-            {campaigns.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-          <select value={status} onChange={(e) => setStatus(e.target.value)} className={SELECT}>
-            <option value="">All statuses</option>
-            {options.map((s) => (
-              <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>
-            ))}
-          </select>
-          <select value={kind} onChange={(e) => setKind(e.target.value)} className={SELECT}>
-            <option value="">Calls & texts</option>
-            <option value="call">Calls only</option>
-            <option value="sms">Texts only</option>
-          </select>
-          <input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-            aria-label="From date"
-            className={SELECT}
+          <Select
+            value={campaignId}
+            onChange={setCampaignId}
+            ariaLabel="Campaign"
+            className="w-44"
+            options={[{ value: "", label: "All campaigns" }, ...campaigns.map((c) => ({ value: c.id, label: c.name }))]}
           />
-          <input
-            type="date"
-            value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-            aria-label="To date"
-            className={SELECT}
+          <StatusPicker value={status} options={options} customStatuses={customStatuses} allLabel="All statuses" onChange={setStatus} className="w-44" />
+          <Select
+            value={kind}
+            onChange={setKind}
+            ariaLabel="Calls or texts"
+            className="w-40"
+            options={[
+              { value: "", label: "Calls & texts" },
+              { value: "call", label: "Calls only" },
+              { value: "sms", label: "Texts only" },
+            ]}
           />
+          <DateRangePicker value={range} onChange={setRange} note={false} />
           <input
             type="search"
             value={search}
@@ -158,13 +147,7 @@ export default function Recordings() {
         </div>
 
         <div className="flex items-center gap-3">
-          <button
-            onClick={exportToSheet}
-            disabled={exporting}
-            className="rounded-full border border-b-subtle bg-surface-card px-3.5 py-1.5 text-sm font-medium text-t-secondary transition-colors hover:bg-[var(--hover-overlay)] disabled:opacity-60"
-          >
-            {exporting ? "Exporting…" : "Export to Google Sheets"}
-          </button>
+          <SheetsExportButton onClick={exportToSheet} exporting={exporting} />
           {rows && rows.length > 0 && (
             <button
               onClick={toggleAll}
@@ -238,7 +221,7 @@ export default function Recordings() {
                       {r.was_answered === null ? "—" : r.was_answered ? "Yes" : "No"}
                     </Td>
                     <Td onClick={(e) => e.stopPropagation()}>
-                      <StatusPicker value={r.lead_status} options={options} onChange={(s) => changeStatus(r.lead_id, s)} />
+                      <StatusPicker value={r.lead_status} options={options} customStatuses={customStatuses} onChange={(s) => changeStatus(r.lead_id, s)} />
                     </Td>
                     <Td onClick={(e) => e.stopPropagation()}>
                       {r.audio_url ? <AudioPlayer url={r.audio_url} /> : <span className="text-t-muted">—</span>}

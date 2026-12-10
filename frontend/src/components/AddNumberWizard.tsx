@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type AvailableNumber, type CampaignStat } from "../api";
 import { ErrorNote, fmtPhone } from "./ui";
+import Select from "./ui/Select";
 
 /** Three steps: pick the campaign, pick the
  *  number, set where calls go and how they are handled.
@@ -111,16 +112,12 @@ export default function AddNumberWizard({
             <>
               <label className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium">Which campaign is this number for?</span>
-                <select
+                <Select
                   value={campaignId}
-                  onChange={(e) => setCampaignId(e.target.value)}
-                  className={input}
-                >
-                  {campaigns.length === 0 && <option value="">No campaigns yet</option>}
-                  {campaigns.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
+                  onChange={setCampaignId}
+                  placeholder="No campaigns yet"
+                  options={campaigns.map((c) => ({ value: c.id, label: c.name }))}
+                />
               </label>
               <p className="mt-2 text-xs text-t-muted">
                 Every call to this number is attributed to that campaign. Create the

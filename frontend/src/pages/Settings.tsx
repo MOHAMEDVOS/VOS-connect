@@ -9,6 +9,8 @@ import { useLoad } from "../hooks/useLoad";
 import { useSelection } from "../hooks/useSelection";
 import { BulkActionBar } from "../components/ui/BulkActionBar";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import DatePicker from "../components/ui/DatePicker";
+import Select from "../components/ui/Select";
 import { Toggle } from "../components/ui/Toggle";
 import {
   Card, Empty, ErrorNote, Spinner, Td, Th, fmtPhone,
@@ -32,6 +34,9 @@ export default function Settings() {
   const { user } = useAuth();
   const isOwner = !!user?.is_owner;
   const [tab, setTab] = useState<Tab>("numbers");
+  // The server enforces this too (403); hiding the controls just stops members
+  // from clicking buttons that can only fail.
+  const canEdit = user?.role !== "member";
 
   return (
     <div className="flex flex-col">
@@ -61,10 +66,10 @@ export default function Settings() {
       </div>
 
       <div className="mt-6">
-        {tab === "numbers" && <NumbersTab />}
-        {tab === "campaigns" && <CampaignsTab />}
-        {tab === "statuses" && <StatusesTab />}
-        {tab === "general" && <GeneralTab canEdit={user?.role !== "member"} />}
+        {tab === "numbers" && <NumbersTab canEdit={canEdit} />}
+        {tab === "campaigns" && <CampaignsTab canEdit={canEdit} />}
+        {tab === "statuses" && <StatusesTab canEdit={canEdit} />}
+        {tab === "general" && <GeneralTab canEdit={canEdit} />}
         {tab === "team" && isOwner && <TeamTab />}
         {tab === "integrations" && isOwner && <IntegrationsTab />}
       </div>
@@ -74,17 +79,19 @@ export default function Settings() {
 
 const INPUT =
   "rounded-lg border border-b-subtle px-3 py-2 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]";
+const ADMIN_ONLY = "Only admins can change this.";
 const BTN =
   "bg-accent text-[var(--t-on-primary)] shadow-[var(--shadow-accent)] hover:bg-[var(--accent-hover)] rounded-md px-4 py-2 text-[13px] font-medium disabled:opacity-50";
 
 /* ------------------------------------------------------------- numbers */
 
-function NumbersTab() {
+function NumbersTab({ canEdit }: { canEdit: boolean }) {
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [wizard, setWizard] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [toggling, setToggling] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const { confirm, dialogProps } = useConfirm();
 
   const { data, error: loadError, reload: load } = useLoad(
@@ -94,13 +101,18 @@ function NumbersTab() {
   const [rows, campaigns] = data ?? [null, []];
   const error = loadError || mutationError;
 
-  async function saveDestination(id: string) {
+  async function saveDestination(e: FormEvent, id: string) {
+    e.preventDefault();
+    setSaving(true);
+    setMutationError(null);
     try {
       await api.updateNumber(id, { destination_e164: draft });
       setEditing(null);
       load();
-    } catch (e) {
-      setMutationError(e instanceof Error ? e.message : "Could not update");
+    } catch (err) {
+      setMutationError(err instanceof Error ? err.message : "Could not update");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -143,10 +155,13 @@ function NumbersTab() {
       <div className="mb-4 flex items-center justify-between">
         <p className="text-sm text-t-muted">
           Numbers printed on your mail. Each one belongs to a campaign.
+          {!canEdit && ` ${ADMIN_ONLY}`}
         </p>
-        <button onClick={() => setWizard(true)} className={BTN}>
-          Add a number
-        </button>
+        {canEdit && (
+          <button onClick={() => setWizard(true)} className={BTN}>
+            Add a number
+          </button>
+        )}
       </div>
 
       <Card className="overflow-hidden">
@@ -180,20 +195,32 @@ function NumbersTab() {
                     </Td>
                     <Td>
                       {editing === n.id ? (
-                        <div className="flex gap-1.5">
+                        <form onSubmit={(e) => saveDestination(e, n.id)} className="flex items-center gap-2">
                           <input
                             value={draft}
                             onChange={(e) => setDraft(e.target.value)}
+                            onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
+                            aria-label={`Forwarding number for ${fmtPhone(n.phone_e164)}`}
                             className={`${INPUT} w-40`}
                             autoFocus
                           />
                           <button
-                            onClick={() => saveDestination(n.id)}
-                            className="text-sm font-medium text-t-primary"
+                            type="submit"
+                            disabled={saving}
+                            className="text-sm font-medium text-t-primary disabled:opacity-50"
                           >
-                            Save
+                            {saving ? "Saving…" : "Save"}
                           </button>
-                        </div>
+                          <button
+                            type="button"
+                            onClick={() => setEditing(null)}
+                            className="text-sm text-t-muted hover:text-t-primary"
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      ) : !canEdit || !n.is_active ? (
+                        <span className="tabular">{fmtPhone(n.destination_e164)}</span>
                       ) : (
                         <button
                           onClick={() => {
@@ -214,7 +241,7 @@ function NumbersTab() {
                           <Toggle
                             checked={n.record_calls}
                             onChange={() => toggleField(n, "record_calls")}
-                            disabled={toggling === `${n.id}:record_calls`}
+                            disabled={!canEdit || !n.is_active || toggling === `${n.id}:record_calls`}
                             label={`Recording for ${fmtPhone(n.phone_e164)}`}
                           />
                           Recording
@@ -223,7 +250,7 @@ function NumbersTab() {
                           <Toggle
                             checked={n.forward_sms}
                             onChange={() => toggleField(n, "forward_sms")}
-                            disabled={toggling === `${n.id}:forward_sms`}
+                            disabled={!canEdit || !n.is_active || toggling === `${n.id}:forward_sms`}
                             label={`SMS relay for ${fmtPhone(n.phone_e164)}`}
                           />
                           SMS relay
@@ -233,7 +260,7 @@ function NumbersTab() {
                     </Td>
                     <Td className="tabular text-t-muted">{n.contact_count ?? 0}</Td>
                     <Td>
-                      {n.is_active && (
+                      {canEdit && n.is_active && (
                         <button
                           onClick={() => release(n)}
                           className="text-sm text-[var(--semantic-error)] hover:underline"
@@ -275,7 +302,7 @@ function Pill({ children }: { children: ReactNode }) {
 
 /* ----------------------------------------------------------- campaigns */
 
-function CampaignsTab() {
+function CampaignsTab({ canEdit }: { canEdit: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ name: "", list_name: "", mailed_at: "", mailed_count: "" });
@@ -365,7 +392,8 @@ function CampaignsTab() {
     <>
       {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
 
-      <Card className="p-5">
+      {!canEdit && <p className="mb-4 text-sm text-t-muted">{ADMIN_ONLY}</p>}
+      {canEdit && <Card className="p-5">
         <h2 className="text-[15px] font-semibold text-t-primary">
           New campaign
         </h2>
@@ -391,11 +419,10 @@ function CampaignsTab() {
           </label>
           <label className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">Date mailed</span>
-            <input
-              type="date"
+            <DatePicker
               value={form.mailed_at}
-              onChange={(e) => setForm({ ...form, mailed_at: e.target.value })}
-              className={INPUT}
+              onChange={(v) => setForm({ ...form, mailed_at: v })}
+              placeholder="Pick the day it went out"
             />
           </label>
           <label className="flex flex-col gap-1.5">
@@ -418,9 +445,9 @@ function CampaignsTab() {
             </button>
           </div>
         </form>
-      </Card>
+      </Card>}
 
-      <div className="mt-4 flex items-center justify-end gap-3">
+      {canEdit && <div className="mt-4 flex items-center justify-end gap-3">
         {rows && rows.length > 0 && (
           <button
             onClick={toggleAll}
@@ -436,7 +463,7 @@ function CampaignsTab() {
           deleting={deleting}
           noun="campaign"
         />
-      </div>
+      </div>}
 
       <Card className="mt-2 overflow-hidden">
         {!rows ? (
@@ -485,11 +512,10 @@ function CampaignsTab() {
                         </label>
                         <label className="flex flex-col gap-1">
                           <span className="text-[11px] text-t-muted">Date mailed</span>
-                          <input
-                            type="date"
+                          <DatePicker
                             value={editDraft.mailed_at}
-                            onChange={(e) => setEditDraft({ ...editDraft, mailed_at: e.target.value })}
-                            className={`${INPUT} w-36`}
+                            onChange={(v) => setEditDraft({ ...editDraft, mailed_at: v })}
+                            className="w-36"
                           />
                         </label>
                         <label className="flex flex-col gap-1">
@@ -528,10 +554,10 @@ function CampaignsTab() {
                 ) : (
                   <tr
                     key={c.id}
-                    onClick={() => toggle(c.id)}
-                    className={`cursor-pointer transition-colors hover:bg-[var(--hover-overlay)] ${
-                      selected.has(c.id) ? "bg-[var(--accent-muted)]" : ""
-                    }`}
+                    onClick={canEdit ? () => toggle(c.id) : undefined}
+                    className={`transition-colors ${
+                      canEdit ? "cursor-pointer hover:bg-[var(--hover-overlay)]" : ""
+                    } ${selected.has(c.id) ? "bg-[var(--accent-muted)]" : ""}`}
                   >
                     <Td className="font-medium">{c.name}</Td>
                     <Td className="text-t-muted">{c.list_name ?? "—"}</Td>
@@ -539,15 +565,17 @@ function CampaignsTab() {
                     <Td className="tabular">{c.mailed_count.toLocaleString()}</Td>
                     <Td className="tabular font-semibold">{c.leads}</Td>
                     <Td>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          startEdit(c);
-                        }}
-                        className="text-[13px] font-medium text-t-primary hover:underline"
-                      >
-                        Edit
-                      </button>
+                      {canEdit && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startEdit(c);
+                          }}
+                          className="text-[13px] font-medium text-t-primary hover:underline"
+                        >
+                          Edit
+                        </button>
+                      )}
                     </Td>
                   </tr>
                 )
@@ -592,14 +620,20 @@ function GeneralTab({ canEdit }: { canEdit: boolean }) {
           Charts and date ranges use this clock, so a call at 8pm counts as evening, not as tomorrow.
         </p>
         {data && (
-          <select value={data.timezone} disabled={!canEdit} onChange={(e) => change(e.target.value)}
-            className={`${INPUT} mt-3 w-full bg-surface-card disabled:opacity-60`}>
-            {(zones.includes(data.timezone) ? zones : [data.timezone, ...zones]).map((z) => (
-              <option key={z} value={z}>{z.replace(/_/g, " ")}</option>
-            ))}
-          </select>
+          <div className="mt-3">
+            <Select
+              value={data.timezone}
+              disabled={!canEdit}
+              onChange={change}
+              ariaLabel="Time zone"
+              options={(zones.includes(data.timezone) ? zones : [data.timezone, ...zones]).map((z) => ({
+                value: z,
+                label: z.replace(/_/g, " "),
+              }))}
+            />
+          </div>
         )}
-        {!canEdit && <p className="mt-2 text-[12px] text-t-muted">Only admins can change this.</p>}
+        {!canEdit && <p className="mt-2 text-[12px] text-t-muted">{ADMIN_ONLY}</p>}
         {saved && <p className="mt-2 text-[12px] text-t-muted">Saved.</p>}
       </Card>
     </>
@@ -608,7 +642,7 @@ function GeneralTab({ canEdit }: { canEdit: boolean }) {
 
 /* ------------------------------------------------------------ statuses */
 
-function StatusesTab() {
+function StatusesTab({ canEdit }: { canEdit: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
@@ -646,7 +680,8 @@ function StatusesTab() {
     <>
       {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
 
-      <Card className="p-5">
+      {!canEdit && <p className="mb-4 text-sm text-t-muted">{ADMIN_ONLY}</p>}
+      {canEdit && <Card className="p-5">
         <h2 className="text-[15px] font-semibold text-t-primary">
           Add a status
         </h2>
@@ -689,13 +724,13 @@ function StatusesTab() {
             {busy ? "Adding…" : "Add status"}
           </button>
         </form>
-      </Card>
+      </Card>}
 
       <Card className="mt-4 overflow-hidden">
         {!rows ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : rows.length === 0 ? (
-          <Empty title="No custom statuses yet" hint="Add one above." />
+          <Empty title="No custom statuses yet" hint={canEdit ? "Add one above." : undefined} />
         ) : (
           <table className="w-full border-collapse">
             <thead>
@@ -715,12 +750,14 @@ function StatusesTab() {
                     {s.name}
                   </Td>
                   <Td>
-                    <button
-                      onClick={() => remove(s.id, s.name)}
-                      className="text-sm text-[var(--semantic-error)] hover:underline"
-                    >
-                      Delete
-                    </button>
+                    {canEdit && (
+                      <button
+                        onClick={() => remove(s.id, s.name)}
+                        className="text-sm text-[var(--semantic-error)] hover:underline"
+                      >
+                        Delete
+                      </button>
+                    )}
                   </Td>
                 </tr>
               ))}
@@ -806,14 +843,14 @@ function TeamTab() {
           </label>
           <label className="flex flex-col gap-1.5 sm:col-span-2">
             <span className="text-sm font-medium">Role</span>
-            <select
+            <Select
               value={form.role}
-              onChange={(e) => setForm({ ...form, role: e.target.value })}
-              className={INPUT}
-            >
-              <option value="member">Member — can view and set lead outcomes</option>
-              <option value="admin">Admin — can also buy numbers and edit campaigns</option>
-            </select>
+              onChange={(v) => setForm({ ...form, role: v })}
+              options={[
+                { value: "member", label: "Member — can view and set lead outcomes" },
+                { value: "admin", label: "Admin — can also buy numbers and edit campaigns" },
+              ]}
+            />
           </label>
           <div className="sm:col-span-2">
             <button type="submit" disabled={busy} className={BTN}>
