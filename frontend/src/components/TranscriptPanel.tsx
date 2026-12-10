@@ -69,22 +69,18 @@ function AiReview({ info }: { info: TranscriptInfo | null }): ReactNode {
   return <span className="text-t-muted">—</span>;
 }
 
-/** Table cells for one call: the AI review, then the transcript button (the text opens in a row below). */
+/** Table cells for one call: the AI review, then the full transcript shown straight away. */
 export function TranscriptCells({
   contactId,
   initial,
   canTranscribe,
   audioUrl,
-  reading,
-  onReadFull,
   stop,
 }: {
   contactId: string;
   initial: TranscriptInfo | null;
   canTranscribe: boolean;
   audioUrl: string;
-  reading: boolean;
-  onReadFull: () => void;
   stop: (e: MouseEvent) => void;
 }) {
   const { info, busy, error, processing, start } = useTranscriptState(contactId, initial);
@@ -95,12 +91,7 @@ export function TranscriptCells({
       </Td>
       <Td onClick={stop} className="min-w-[160px] align-top">
         {info?.status === "completed" && (
-          <button onClick={onReadFull} className={LINK}>
-            {reading ? "Hide transcript" : "Show transcript"}
-          </button>
-        )}
-        {reading && info?.status === "completed" && (
-          <div className="mt-2 w-[460px] max-w-full">
+          <div className="w-[460px] max-w-full">
             <TranscriptText contactId={contactId} audioUrl={audioUrl} />
           </div>
         )}

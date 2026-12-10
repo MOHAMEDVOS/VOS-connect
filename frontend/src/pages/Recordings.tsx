@@ -31,7 +31,6 @@ export default function Recordings() {
   const [kind, setKind] = useState("");
   const [range, setRange] = useState<Range>(ALL_TIME);
   const [search, setSearch] = useState("");
-  const [readingId, setReadingId] = useState<string | null>(null);
   const q = useDebounced(search.trim());
   const [mutationError, setMutationError] = useState<string | null>(null);
 
@@ -199,8 +198,7 @@ export default function Recordings() {
                         </Td>
                         {r.audio_url ? (
                           <TranscriptCells contactId={r.id} initial={transcriptOf(r)} canTranscribe={user?.role !== "member"}
-                            audioUrl={r.audio_url} reading={readingId === r.id} stop={stop}
-                            onReadFull={() => setReadingId(readingId === r.id ? null : r.id)} />
+                            audioUrl={r.audio_url} stop={stop} />
                         ) : (
                           <>
                             <Td><span className="text-t-muted">—</span></Td>
