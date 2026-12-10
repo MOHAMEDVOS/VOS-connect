@@ -26,7 +26,7 @@ function Shell() {
   const section = "/" + (location.pathname.split("/")[1] || "campaigns");
 
   return (
-    <AppShell pageKey={section} wide={location.pathname === "/leads"}>
+    <AppShell pageKey={section}>
       <Routes>
         <Route path="/campaigns" element={<Campaigns />} />
         <Route path="/campaigns/:id" element={<CampaignDetail />} />

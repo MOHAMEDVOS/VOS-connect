@@ -7,17 +7,15 @@ interface Props {
   children: React.ReactNode;
   /** Changing this key re-runs the page transition. */
   pageKey?: string;
-  /** Tables that need the full window width. */
-  wide?: boolean;
 }
 
-export function AppShell({ children, pageKey, wide = false }: Props) {
+export function AppShell({ children, pageKey }: Props) {
   return (
     <div className="flex h-screen overflow-hidden bg-surface-page text-t-primary transition-colors duration-150">
       <Sidebar />
 
       <main className="flex-1 overflow-y-auto">
-        <div className={`flex flex-col min-h-full p-8 pb-2 mx-auto ${wide ? "max-w-[1700px]" : "max-w-7xl"}`}>
+        <div className="flex flex-col min-h-full p-8 pb-2 mx-auto max-w-[1700px]">
           <div className="flex-1">
             {/* No lingering `filter`/`transform`: they crop fixed pop-ups to page height. */}
             <AnimatePresence mode="wait">
