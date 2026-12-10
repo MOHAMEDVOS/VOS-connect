@@ -3,6 +3,7 @@ import { api, errorMessage, type Intent, type TranscriptInfo } from "../api";
 import { useAudioElement } from "../lib/audioRegistry";
 import { Td } from "./ui";
 import TranscriptBox from "./TranscriptBox";
+import TranscriptText from "./TranscriptText";
 
 const INTENT_LABEL: Record<Intent, string> = {
   interested: "Interested",
@@ -73,6 +74,7 @@ export function TranscriptCells({
   contactId,
   initial,
   canTranscribe,
+  audioUrl,
   reading,
   onReadFull,
   stop,
@@ -80,6 +82,7 @@ export function TranscriptCells({
   contactId: string;
   initial: TranscriptInfo | null;
   canTranscribe: boolean;
+  audioUrl: string;
   reading: boolean;
   onReadFull: () => void;
   stop: (e: MouseEvent) => void;
@@ -90,11 +93,16 @@ export function TranscriptCells({
       <Td className="min-w-[220px] max-w-[320px]" onClick={stop}>
         <AiReview info={info} />
       </Td>
-      <Td onClick={stop} className="whitespace-nowrap">
+      <Td onClick={stop} className="min-w-[160px] align-top">
         {info?.status === "completed" && (
           <button onClick={onReadFull} className={LINK}>
             {reading ? "Hide transcript" : "Show transcript"}
           </button>
+        )}
+        {reading && info?.status === "completed" && (
+          <div className="mt-2 w-[460px] max-w-full">
+            <TranscriptText contactId={contactId} audioUrl={audioUrl} />
+          </div>
         )}
         {!processing && (!info || info.status === "failed") && canTranscribe && (
           <button onClick={start} disabled={busy} className={LINK}>

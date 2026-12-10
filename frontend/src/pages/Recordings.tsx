@@ -4,7 +4,6 @@ import { api, errorMessage, transcriptOf, type LeadStatus } from "../api";
 import { useAuth } from "../auth";
 import AudioPlayer from "../components/AudioPlayer";
 import { TranscriptCells } from "../components/TranscriptPanel";
-import TranscriptText from "../components/TranscriptText";
 import { useBulkDelete } from "../hooks/useBulkDelete";
 import { useConfirm } from "../hooks/useConfirm";
 import { useDebounced } from "../hooks/useDebounced";
@@ -200,7 +199,7 @@ export default function Recordings() {
                         </Td>
                         {r.audio_url ? (
                           <TranscriptCells contactId={r.id} initial={transcriptOf(r)} canTranscribe={user?.role !== "member"}
-                            reading={readingId === r.id} stop={stop}
+                            audioUrl={r.audio_url} reading={readingId === r.id} stop={stop}
                             onReadFull={() => setReadingId(readingId === r.id ? null : r.id)} />
                         ) : (
                           <>
@@ -210,13 +209,6 @@ export default function Recordings() {
                         )}
                         <Td className="max-w-[140px] truncate text-t-muted" title={r.campaign_name}>{r.campaign_name}</Td>
                       </tr>
-                      {readingId === r.id && r.audio_url && (
-                        <tr>
-                          <td colSpan={8} className="bg-[var(--surface-soft)] px-6 py-4" onClick={stop}>
-                            <TranscriptText contactId={r.id} audioUrl={r.audio_url} />
-                          </td>
-                        </tr>
-                      )}
                     </Fragment>
                   );
                 })}
