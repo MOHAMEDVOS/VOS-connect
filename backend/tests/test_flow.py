@@ -1303,6 +1303,26 @@ check("status history follows onto 'needs manual review'",
 check("the custom look-alikes are removed",
       psql_value("SELECT count(*) FROM lead_statuses WHERE lower(name::text) IN ('needs follow-up','needs manual review')") == "0")
 
+print("\nThe public dev DB password is refused on Railway only")
+from app import config as _cfg  # noqa: E402
+_old_env = os.environ.get("RAILWAY_ENVIRONMENT")
+_old_pw = cfg.app_db_password
+os.environ["RAILWAY_ENVIRONMENT"] = "production"
+try:
+    cfg.app_db_password = _cfg._DEV_DB_PASSWORD
+    try:
+        _cfg.assert_app_db_password_set()
+        check("the default password is refused on Railway", False)
+    except RuntimeError:
+        check("the default password is refused on Railway", True)
+    cfg.app_db_password = "a-strong-password"
+    check("a real password is accepted on Railway", _cfg.assert_app_db_password_set() is None)
+finally:
+    cfg.app_db_password = _old_pw
+    if _old_env is None: os.environ.pop("RAILWAY_ENVIRONMENT", None)
+    else: os.environ["RAILWAY_ENVIRONMENT"] = _old_env
+check("local runs with the default password still start", _cfg.assert_app_db_password_set() is None)
+
 print("\nTwilio credentials only go to Twilio")
 from app.services import twilio_client  # noqa: E402
 _auth_sent = []

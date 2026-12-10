@@ -9,12 +9,13 @@ import asyncio, os, sys, pathlib
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import asyncpg
-from app.config import get_settings
+from app.config import assert_app_db_password_set, get_settings
 
 MIGRATIONS = pathlib.Path(__file__).resolve().parent.parent / "migrations"
 
 
 async def main() -> None:
+    assert_app_db_password_set()   # before any role password is set from the environment
     conn = await asyncpg.connect(get_settings().database_url)
     try:
         await conn.execute(

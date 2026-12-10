@@ -1,9 +1,11 @@
+import os
 from functools import lru_cache
 from urllib.parse import quote, urlsplit, urlunsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PLACEHOLDER_JWT_SECRET = "change-me-in-production"
+_DEV_DB_PASSWORD = "resva_local_dev"   # committed in this file, so public
 
 
 class Settings(BaseSettings):
@@ -72,6 +74,15 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def assert_app_db_password_set() -> None:
+    """On Railway, refuse the public dev password: anyone who reads this repo could log in with it."""
+    if os.environ.get("RAILWAY_ENVIRONMENT") and get_settings().app_db_password == _DEV_DB_PASSWORD:
+        raise RuntimeError(
+            "Refusing to start: APP_DB_PASSWORD is unset, so the database role uses the "
+            "public dev password. Set APP_DB_PASSWORD on Railway (openssl rand -hex 24)."
+        )
 
 
 def assert_owner_email_configured() -> None:
