@@ -1,9 +1,9 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, Play } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { transcriptOf, type LeadStatus, type Recording, type TranscriptInfo } from "../api";
 import type { Statuses } from "../hooks/useStatuses";
-import AudioPlayer from "./AudioPlayer";
+import RingPlayer from "./RingPlayer";
 import { INTENT_LABEL, useTranscriptState } from "./TranscriptPanel";
 import TranscriptText from "./TranscriptText";
 import { fmtDuration, fmtPhone, fmtWhen } from "./ui";
@@ -50,7 +50,8 @@ interface CallRowProps {
   onStatus: (status: LeadStatus) => void;
 }
 
-/** One call as a single thin table row. Clicking the row selects it; the arrow or Play button opens the detail below. */
+/** One call as a single thin table row. Clicking the row selects it, the ring button plays the call,
+ *  and the arrow opens the detail below. */
 export default function CallRow({ call, statuses, canTranscribe, selected, onToggle, onStatus }: CallRowProps) {
   const [open, setOpen] = useState(false);
   const { info, busy, error, processing, start } = useTranscriptState(call.id, transcriptOf(call));
@@ -96,15 +97,7 @@ export default function CallRow({ call, statuses, canTranscribe, selected, onTog
         </td>
         <td className={`${TD} whitespace-nowrap`} onClick={stop}>
           {call.audio_url ? (
-            <button
-              type="button"
-              onClick={toggleOpen}
-              aria-expanded={open}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-b-subtle bg-[var(--surface-soft)] px-2.5 text-[12px] font-medium text-t-primary transition-colors hover:bg-[var(--hover-overlay)]"
-            >
-              <Play size={11} fill="currentColor" />
-              {open ? "Hide" : "Play"}
-            </button>
+            <RingPlayer url={call.audio_url} />
           ) : (
             <span className="text-t-secondary">—</span>
           )}
@@ -148,7 +141,7 @@ export default function CallRow({ call, statuses, canTranscribe, selected, onTog
   );
 }
 
-/** What does not fit on the row: the player on top, then the summary beside the transcript. */
+/** What does not fit on the row: the full summary beside the transcript, which follows the row's player. */
 function CallDetail({
   call,
   info,
@@ -167,9 +160,7 @@ function CallDetail({
   onStart: () => void;
 }) {
   return (
-    <div className="flex flex-col gap-4">
-      {call.audio_url && <AudioPlayer url={call.audio_url} compact />}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
         <div className="flex flex-col gap-2">
           <span className={LABEL}>Summary</span>
           {info?.status === "completed" && info.summary && (
@@ -190,7 +181,6 @@ function CallDetail({
             <TranscriptText contactId={call.id} audioUrl={call.audio_url} maxHeight="max-h-[200px]" />
           )}
         </div>
-      </div>
     </div>
   );
 }
