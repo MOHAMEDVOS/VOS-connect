@@ -6,6 +6,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.config import get_settings
+from app.db import tenant_tx
 from app.services.security import decode_access_token
 
 
@@ -37,12 +38,17 @@ async def current_user(
     except jwt.PyJWTError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token") from None
 
-    return CurrentUser(
-        id=UUID(payload["sub"]),
-        tenant_id=UUID(payload["tenant"]),
-        role=payload.get("role", "member"),
-        email=payload.get("email", ""),
-    )
+    user_id, tenant_id = UUID(payload["sub"]), UUID(payload["tenant"])
+    # Logins may never expire, so who someone is and what they may do is read fresh from the
+    # database, not the token: removing a team member or changing their role takes effect
+    # on their very next request.
+    async with tenant_tx(tenant_id) as conn:
+        row = await conn.fetchrow(
+            "SELECT role, email::text AS email FROM users WHERE id = $1 AND is_active", user_id
+        )
+    if row is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your account is no longer active")
+    return CurrentUser(id=user_id, tenant_id=tenant_id, role=row["role"], email=row["email"])
 
 
 async def require_admin(user: CurrentUser = Depends(current_user)) -> CurrentUser:

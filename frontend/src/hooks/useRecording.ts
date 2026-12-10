@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
-import { errorMessage, getToken } from "../api";
+import { errorMessage, expireSession, getToken } from "../api";
 import { registerAudio } from "../lib/audioRegistry";
 import { fmtDuration } from "../components/ui";
 
@@ -62,6 +62,7 @@ export function useRecording(url: string) {
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${getToken() ?? ""}` },
       });
+      if (res.status === 401) expireSession();
       if (!res.ok) throw new Error(`Could not load recording (${res.status})`);
       const blob = await res.blob();
       objectUrl.current = URL.createObjectURL(blob);

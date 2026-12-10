@@ -23,6 +23,19 @@ export function setToken(token: string | null) {
   }
 }
 
+let sessionExpiredHandler: (() => void) | null = null;
+
+/** Registers what to do when the server refuses our token; AuthProvider uses it to show the login page. */
+export function onSessionExpired(fn: (() => void) | null) {
+  sessionExpiredHandler = fn;
+}
+
+/** Drops the token and signs the user out, for any request the server refused with 401. */
+export function expireSession() {
+  setToken(null);
+  sessionExpiredHandler?.();
+}
+
 /** The message to show for a failed call, or `fallback` for anything that is not an Error. */
 export const errorMessage = (e: unknown, fallback: string): string => (e instanceof Error ? e.message : fallback);
 
@@ -46,7 +59,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!res.ok || payload?.success === false) {
     // An expired token sends you to login instead of showing an error you cannot act on.
-    if (res.status === 401) setToken(null);
+    if (res.status === 401) expireSession();
     throw new Error(payload?.error ?? `Request failed (${res.status})`);
   }
   return payload.data as T;

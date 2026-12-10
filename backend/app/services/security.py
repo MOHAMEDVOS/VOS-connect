@@ -27,8 +27,9 @@ def create_access_token(user_id: UUID, tenant_id: UUID, role: str, email: str) -
         "role": role,
         "email": email,
         "iat": now,
-        "exp": now + timedelta(minutes=settings.jwt_expire_minutes),
     }
+    if settings.jwt_expire_minutes > 0:
+        payload["exp"] = now + timedelta(minutes=settings.jwt_expire_minutes)
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 

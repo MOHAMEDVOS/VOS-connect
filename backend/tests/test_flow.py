@@ -335,6 +335,27 @@ check("owner can remove a user", r.status_code == 200, r.json())
 r = client.delete(f"/api/auth/users/{owner_tok['data']['user']['id']}", headers=hdr_owner)
 check("owner cannot remove their own account", r.status_code == 400, r.status_code)
 
+# Logins never expire, so the server must re-check the users table on every request:
+# a role change or a removal has to reach a token that is already out there.
+import jwt as pyjwt
+psql(f"INSERT INTO users (tenant_id,email,password_hash,role) VALUES ('{TENANT_A}','leaver@example.com','{pw}','admin');")
+leaver = client.post("/api/auth/login", json={"email": "leaver@example.com", "password": "correct-horse"}).json()
+hdr_leaver = {"Authorization": f"Bearer {leaver['data']['token']}"}
+check("login tokens carry no expiry",
+      "exp" not in pyjwt.decode(leaver["data"]["token"], options={"verify_signature": False}))
+check("an active member's token works", client.get("/api/auth/me", headers=hdr_leaver).status_code == 200)
+nobody = {"ids": ["99999999-9999-9999-9999-999999999999"]}
+r = client.post("/api/recordings/bulk-delete", headers=hdr_leaver, json=nobody)
+check("an admin passes an admin-only action", r.status_code != 403, r.status_code)
+psql("UPDATE users SET role='member' WHERE email='leaver@example.com';")
+r = client.post("/api/recordings/bulk-delete", headers=hdr_leaver, json=nobody)
+check("a role change applies to a token already issued", r.status_code == 403, r.status_code)
+leaver_id = leaver["data"]["user"]["id"]
+r = client.delete(f"/api/auth/users/{leaver_id}", headers=hdr_owner)
+check("owner removes the member", r.status_code == 200, r.json())
+r = client.get("/api/auth/me", headers=hdr_leaver)
+check("a removed member's existing token is refused", r.status_code == 401, r.status_code)
+
 
 
 print("\n17. Google sign-in: bootstrap, linking, and the invite requirement")

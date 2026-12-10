@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { api, getToken, setToken, type User } from "./api";
+import { api, getToken, onSessionExpired, setToken, type User } from "./api";
 
 interface AuthState {
   user: User | null;
@@ -26,6 +26,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then(setUser)
       .catch(() => setToken(null))
       .finally(() => setReady(true));
+  }, []);
+
+  // A token that expires mid-session signs the user out, so the login page shows instead of errors.
+  useEffect(() => {
+    onSessionExpired(() => setUser(null));
+    return () => onSessionExpired(null);
   }, []);
 
   const loginWithGoogle = useCallback(async (credential: string) => {

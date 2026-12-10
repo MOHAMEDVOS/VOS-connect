@@ -31,7 +31,9 @@ class Settings(BaseSettings):
     # Placeholder: tokens are trusted by claim alone, so anyone could forge one. See assert_jwt_secret_configured.
     jwt_secret: str = _PLACEHOLDER_JWT_SECRET
     jwt_algorithm: str = "HS256"
-    jwt_expire_minutes: int = 60 * 12
+    # 0 = logins never expire. Safe only because current_user re-checks the users table on
+    # every request, so removing someone from the team still cuts them off at once.
+    jwt_expire_minutes: int = 0
 
     # OAuth Client ID from Google Cloud Console: public by design, not a secret.
     google_client_id: str = ""
