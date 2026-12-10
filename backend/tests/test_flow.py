@@ -820,6 +820,7 @@ async def fake_groq(text, custom=()):
 _orig = (twilio_client.fetch_recording, transcription._assemblyai_transcribe, transcription._groq_summarize)
 twilio_client.fetch_recording, transcription._assemblyai_transcribe, transcription._groq_summarize = fake_fetch, fake_aai, fake_groq
 
+
 class Capture(logging.Handler):
     def __init__(self):
         super().__init__()
@@ -861,6 +862,24 @@ logged_call("CA_p5w_nokey", "+15557007000")
 r = send_recording("CA_p5w_nokey")
 check("a recording arrives fine with no keys set", r.status_code == 200, r.status_code)
 check("and no transcript is started for it", psql_value("SELECT count(*) FROM call_transcripts") == "0")
+
+# Saved on our side when Twilio says it's ready, so playing never downloads from Twilio again.
+_rec = psql_value("SELECT id FROM contacts WHERE provider_event_id='CA_p5w_nokey'")
+check("the recording callback saved the audio", psql_value(f"SELECT count(*) FROM call_audio WHERE contact_id='{_rec}'") == "1")
+fetches = {"n": 0}
+async def counting_fetch(url):
+    fetches["n"] += 1
+    return types.SimpleNamespace(status_code=200, content=b"audio")
+twilio_client.fetch_recording = counting_fetch
+r = client.get(f"/api/recordings/{_rec}/audio", headers=hdr)
+check("playing serves the saved audio", r.status_code == 200 and r.content == b"audio", r.status_code)
+check("without going back to Twilio", fetches["n"] == 0, fetches)
+psql(f"DELETE FROM call_audio WHERE contact_id='{_rec}'")
+client.get(f"/api/recordings/{_rec}/audio", headers=hdr)
+client.get(f"/api/recordings/{_rec}/audio", headers=hdr)
+check("an older call is fetched once on first play, then kept", fetches["n"] == 1, fetches)
+check("Client B cannot read A's saved audio", client.get(f"/api/recordings/{_rec}/audio", headers=hdrb).status_code == 404)
+twilio_client.fetch_recording = fake_fetch
 
 cfg = get_settings()
 cfg.assemblyai_api_key, cfg.groq_api_key = "test-aai-key", "test-groq-key"   # fake values; the services are faked

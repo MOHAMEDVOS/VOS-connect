@@ -1,6 +1,6 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Download } from "lucide-react";
 import { transcriptOf, type LeadStatus, type Recording, type TranscriptInfo } from "../api";
 import type { Statuses } from "../hooks/useStatuses";
 import RingPlayer from "./RingPlayer";
@@ -8,6 +8,7 @@ import { INTENT_LABEL, useTranscriptState } from "./TranscriptPanel";
 import TranscriptText from "./TranscriptText";
 import { fmtDuration, fmtPhone, fmtWhen } from "./ui";
 import StatusPicker from "./ui/StatusPicker";
+import { downloadRecording } from "../hooks/useRecording";
 
 /** Number of columns in the Leads table; the detail row spans all of them. */
 export const CALL_COLUMNS = 10;
@@ -39,6 +40,41 @@ function SummaryCell({ info, processing }: { info: TranscriptInfo | null; proces
   if (processing) return <span className="text-t-secondary">Transcribing…</span>;
   if (info?.status === "failed") return <span className="block truncate text-[var(--semantic-error)]" title={info.error ?? undefined}>{info.error}</span>;
   return <span className="text-t-secondary">—</span>;
+}
+
+/** "Campaign - (555) 123-4567.mp3", with characters a file name can't hold removed. */
+function recordingName(c: Recording): string {
+  return `${c.campaign_name} - ${fmtPhone(c.phone_e164)}.mp3`.replace(/[\\/:*?"<>|]/g, "");
+}
+
+function DownloadButton({ url, filename }: { url: string; filename: string }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await downloadRecording(url, filename);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={save}
+      disabled={busy}
+      aria-label="Download recording"
+      title={failed ? "Download failed. Try again." : "Download recording"}
+      className={`flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--hover-overlay)] disabled:opacity-50 ${
+        failed ? "text-[var(--semantic-error)]" : "text-t-secondary hover:text-t-primary"
+      }`}
+    >
+      <Download size={14} />
+    </button>
+  );
 }
 
 interface CallRowProps {
@@ -97,7 +133,10 @@ export default function CallRow({ call, statuses, canTranscribe, selected, onTog
         </td>
         <td className={`${TD} whitespace-nowrap`} onClick={stop}>
           {call.audio_url ? (
-            <RingPlayer url={call.audio_url} />
+            <div className="flex items-center gap-1.5">
+              <RingPlayer url={call.audio_url} />
+              <DownloadButton url={call.audio_url} filename={recordingName(call)} />
+            </div>
           ) : (
             <span className="text-t-secondary">—</span>
           )}

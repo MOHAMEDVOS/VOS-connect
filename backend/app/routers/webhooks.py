@@ -11,7 +11,7 @@ from xml.sax.saxutils import escape
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from app.config import get_settings
-from app.services import ingest, transcription
+from app.services import ingest, recording_store, transcription
 from app.services.phone import to_e164
 from app.services.signatures import verify_twilio
 from app.services import webhook_urls
@@ -182,6 +182,8 @@ async def twilio_recording(request: Request, background: BackgroundTasks) -> Res
     )
     if attached:
         contact_id, tenant_id = attached
+        # Queued before the transcript so that job finds the audio already saved.
+        background.add_task(recording_store.save_when_ready, tenant_id, contact_id, recording_url)
         await transcription.auto_start(background, tenant_id, contact_id)
     return _twiml()
 

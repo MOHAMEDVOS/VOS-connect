@@ -24,7 +24,7 @@ from fastapi import BackgroundTasks
 from app.config import get_settings
 from app.db import tenant_tx
 from app.models.statuses import INTERESTED, NEEDS_FOLLOW_UP, NEEDS_REVIEW, NEW, NOT_INTERESTED
-from app.services import twilio_client
+from app.services import recording_store
 
 log = logging.getLogger(__name__)
 
@@ -297,10 +297,10 @@ async def run_transcription(tenant_id: UUID, contact_id: UUID, recording_url: st
     try:
         text = await _stored_transcript(tenant_id, contact_id)
         if text is None:
-            resp = await twilio_client.fetch_recording(recording_url)
-            if resp.status_code >= 300:
+            audio = await recording_store.load_audio(tenant_id, contact_id, recording_url)
+            if audio is None:
                 raise TranscriptionFailed("Could not load the recording.")
-            text, words = await _assemblyai_transcribe(resp.content)
+            text, words = await _assemblyai_transcribe(audio)
             await _save(tenant_id, contact_id, transcript=text, words=words)   # status stays 'processing'
         if text.strip():
             async with tenant_tx(tenant_id) as conn:

@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from app.db import tenant_tx
 from app.models.schemas import BulkDeleteRequest
-from app.services import twilio_client
+from app.services import recording_store
 from app.services.phone import phone_search_clause
 from app.services.auth_dep import CurrentUser, current_user, require_admin
 from app.services.responses import audio_url, deleted_and_skipped, ok
@@ -105,7 +105,7 @@ async def list_recordings(
 
 @router.get("/{contact_id}/audio")
 async def stream_audio(contact_id: UUID, user: CurrentUser = Depends(current_user)):
-    """Fetch the recording from the carrier and hand it to the browser.
+    """Hand the recording to the browser: our stored copy, or fetched from the carrier once and kept.
 
     The tenant check happens here, so one client can never play another's calls
     by guessing a contact id.
@@ -118,16 +118,16 @@ async def stream_audio(contact_id: UUID, user: CurrentUser = Depends(current_use
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
 
     try:
-        resp = await twilio_client.fetch_recording(url)
+        audio = await recording_store.load_audio(user.tenant_id, contact_id, url)
     except httpx.HTTPError as exc:
         log.error("recording fetch failed for %s: %s", contact_id, exc)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not load recording") from exc
 
-    if resp.status_code >= 300:
+    if audio is None:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not load recording")
 
     return Response(
-        content=resp.content,
+        content=audio,
         media_type="audio/mpeg",
         headers={"Cache-Control": "private, max-age=3600"},
     )

@@ -7,6 +7,22 @@ export function fmtTime(seconds: number): string {
   return Number.isFinite(seconds) ? fmtDuration(Math.floor(seconds)) : "0:00";
 }
 
+/** The recording file, fetched with the login token (a plain link cannot send it). */
+async function fetchRecording(url: string): Promise<Blob> {
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${getToken() ?? ""}` } });
+  if (res.status === 401) expireSession();
+  if (!res.ok) throw new Error(`Could not load recording (${res.status})`);
+  return res.blob();
+}
+
+/** Save the recording to the user's computer under `filename`. */
+export async function downloadRecording(url: string, filename: string): Promise<void> {
+  const href = URL.createObjectURL(await fetchRecording(url));
+  const a = Object.assign(document.createElement("a"), { href, download: filename });
+  a.click();
+  URL.revokeObjectURL(href);
+}
+
 /** Playback state for a recording served from our own authenticated endpoint.
  *
  *  A plain <audio src> cannot send an Authorization header, so the file is
@@ -59,12 +75,7 @@ export function useRecording(url: string) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${getToken() ?? ""}` },
-      });
-      if (res.status === 401) expireSession();
-      if (!res.ok) throw new Error(`Could not load recording (${res.status})`);
-      const blob = await res.blob();
+      const blob = await fetchRecording(url);
       objectUrl.current = URL.createObjectURL(blob);
       setSrc(objectUrl.current);
     } catch (e) {
