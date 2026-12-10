@@ -6,6 +6,7 @@ user clicked Export.
 """
 
 import json
+import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, NamedTuple
@@ -15,6 +16,8 @@ from googleapiclient.discovery import build
 
 from app.config import get_settings
 from app.models.statuses import INTERESTED, NEW, NOT_INTERESTED
+
+log = logging.getLogger(__name__)
 
 EXPORT_ROW_LIMIT = 5000
 
@@ -94,10 +97,11 @@ def _cell_value(value: Any, kind: str) -> Any:
 
 def create_formatted_sheet(
     name: str, columns: list[Column], rows: list[list[Any]], share_with_email: str,
+    team_emails: list[str] = (),
 ) -> str:
     """Create a Sheet with a title banner, a navy header row, banded (two-tone)
-    data rows, and color-coded status/flag cells; share it with
-    share_with_email as an editor; return its URL."""
+    data rows, and color-coded status/flag cells; share it as an editor with
+    share_with_email and every address in team_emails; return its URL."""
     settings = get_settings()
     creds = _credentials()
     drive = _build_drive(creds)
@@ -239,11 +243,19 @@ def create_formatted_sheet(
     ]
     sheets.spreadsheets().batchUpdate(spreadsheetId=sheet_id, body={"requests": padding_requests}).execute()
 
-    drive.permissions().create(
-        fileId=sheet_id,
-        body={"type": "user", "role": "writer", "emailAddress": share_with_email},
-        sendNotificationEmail=False,
-        supportsAllDrives=True,
-    ).execute()
+    def share(email: str) -> None:
+        drive.permissions().create(
+            fileId=sheet_id,
+            body={"type": "user", "role": "writer", "emailAddress": email},
+            sendNotificationEmail=False,
+            supportsAllDrives=True,
+        ).execute()
+
+    share(share_with_email)  # the person exporting must get it, so this one may fail the export
+    for email in {e.lower() for e in team_emails} - {share_with_email.lower()}:
+        try:
+            share(email)
+        except Exception:  # e.g. an address with no Google account: skip it, don't fail everyone's export
+            log.warning("could not share export %s with a team member", sheet_id, exc_info=True)
 
     return f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit"

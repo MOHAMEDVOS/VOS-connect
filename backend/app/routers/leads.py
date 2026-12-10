@@ -1,5 +1,4 @@
 import asyncio
-from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -112,8 +111,10 @@ async def export_leads(user: CurrentUser = Depends(current_user), filters: LeadF
          r["call_count"], r["sms_count"], r["needs_attention"]]
         for r in rows
     ]
-    name = f"VOS Connect Leads — {datetime.now(UTC):%Y-%m-%d %H:%M}"
-    url = await asyncio.to_thread(create_formatted_sheet, name, columns, data_rows, user.email)
+    # Everyone on the team gets every export, whoever made it.
+    async with tenant_tx(user.tenant_id) as conn:
+        team = [r["email"] for r in await conn.fetch("SELECT email::text AS email FROM users WHERE is_active")]
+    url = await asyncio.to_thread(create_formatted_sheet, "Leads", columns, data_rows, user.email, team)
     return ok({"url": url, "truncated": truncated})
 
 

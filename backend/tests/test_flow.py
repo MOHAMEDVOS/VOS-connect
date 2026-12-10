@@ -356,6 +356,18 @@ check("owner removes the member", r.status_code == 200, r.json())
 r = client.get("/api/auth/me", headers=hdr_leaver)
 check("a removed member's existing token is refused", r.status_code == 401, r.status_code)
 
+# Every export is shared with the whole active team. Google is stubbed out: only who gets it matters here.
+from app.routers import leads as leads_router
+_shared = {}
+_real_sheet = leads_router.create_formatted_sheet
+leads_router.create_formatted_sheet = lambda name, cols, rows, me, team: _shared.update(me=me, team=set(team)) or "https://x"
+r = client.get("/api/leads/export", headers=hdr_owner)
+leads_router.create_formatted_sheet = _real_sheet
+check("an export goes to the exporter", _shared.get("me") == "owner@resvatest.com", _shared)
+check("an export goes to every active teammate", {"owner@resvatest.com", "other-owner-role@example.com"} <= _shared.get("team", set()), _shared)
+check("an export skips removed members", not {"leaver@example.com", "invitee@example.com"} & _shared.get("team", set()), _shared)
+check("an export never goes to another client's users", not any("b@" in e for e in _shared.get("team", set())), _shared)
+
 
 
 print("\n17. Google sign-in: bootstrap, linking, and the invite requirement")
