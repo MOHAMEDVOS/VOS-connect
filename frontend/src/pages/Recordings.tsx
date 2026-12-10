@@ -19,7 +19,7 @@ import Select from "../components/ui/Select";
 import SheetsExportButton from "../components/ui/SheetsExportButton";
 import StatusPicker from "../components/ui/StatusPicker";
 import {
-  Card, Empty, ErrorNote, Spinner, SuccessNote, Td, Th, fmtDuration, fmtPhone, fmtWhen,
+  Card, Empty, ErrorNote, Spinner, SuccessNote, Cell, Th, fmtDuration, fmtPhone, fmtWhen,
 } from "../components/ui";
 
 export default function Recordings() {
@@ -163,49 +163,49 @@ export default function Recordings() {
                     <Fragment key={r.id}>
                       <tr
                         onClick={() => toggle(r.id)}
-                        className={`cursor-pointer transition-colors hover:bg-[var(--hover-overlay)] ${
+                        className={`cursor-pointer border-b border-b-subtle transition-colors hover:bg-[var(--hover-overlay)] ${
                           selected.has(r.id) ? "bg-[var(--accent-muted)]" : ""
                         }`}
                       >
-                        <Td className="whitespace-nowrap text-t-muted">
+                        <Cell className="whitespace-nowrap tabular text-t-secondary">
                           {fmtWhen(r.occurred_at).split(", ").map((part) => <div key={part}>{part}</div>)}
-                        </Td>
-                        <Td className="whitespace-nowrap" onClick={stop}>
-                          <Link to={`/leads/${r.lead_id}`} className="block font-medium text-t-primary hover:underline">
+                        </Cell>
+                        <Cell className="whitespace-nowrap" onClick={stop}>
+                          <Link to={`/leads/${r.lead_id}`} className="block text-[14px] font-semibold text-t-primary hover:underline">
                             {r.caller_name || fmtPhone(r.phone_e164)}
                           </Link>
                           {r.caller_name && (
-                            <span className="tabular text-[12px] text-t-muted">{fmtPhone(r.phone_e164)}</span>
+                            <span className="tabular text-[12px] text-t-secondary">{fmtPhone(r.phone_e164)}</span>
                           )}
-                        </Td>
-                        <Td className="whitespace-nowrap">
+                        </Cell>
+                        <Cell className="whitespace-nowrap">
                           {r.kind === "call" ? (
                             <>
-                              <div className="tabular">{fmtDuration(r.duration_seconds)}</div>
-                              <div className="text-[12px] text-t-muted">
+                              <div className="tabular text-[14px] font-medium">{fmtDuration(r.duration_seconds)}</div>
+                              <div className="text-[12px] text-t-secondary">
                                 {r.was_answered === null ? "unknown" : r.was_answered ? "answered" : "missed"}
                               </div>
                             </>
                           ) : (
-                            <span className="text-t-muted">Text</span>
+                            <span className="text-t-secondary">Text</span>
                           )}
-                        </Td>
-                        <Td onClick={stop} className="whitespace-nowrap">
+                        </Cell>
+                        <Cell onClick={stop} className="whitespace-nowrap">
                           <StatusPicker value={r.lead_status} statuses={statuses} onChange={(s) => changeStatus(r.lead_id, s)} />
-                        </Td>
-                        <Td onClick={stop} className="whitespace-nowrap">
-                          {r.audio_url ? <AudioPlayer url={r.audio_url} /> : <span className="text-t-muted">—</span>}
-                        </Td>
+                        </Cell>
+                        <Cell onClick={stop} className="whitespace-nowrap">
+                          {r.audio_url ? <AudioPlayer url={r.audio_url} /> : <span className="text-t-secondary">—</span>}
+                        </Cell>
                         {r.audio_url ? (
                           <TranscriptCells contactId={r.id} initial={transcriptOf(r)} canTranscribe={user?.role !== "member"}
                             audioUrl={r.audio_url} stop={stop} />
                         ) : (
                           <>
-                            <Td><span className="text-t-muted">—</span></Td>
-                            <Td><span className="text-t-muted">—</span></Td>
+                            <Cell><span className="text-t-secondary">—</span></Cell>
+                            <Cell><span className="text-t-secondary">—</span></Cell>
                           </>
                         )}
-                        <Td className="max-w-[140px] truncate text-t-muted" title={r.campaign_name}>{r.campaign_name}</Td>
+                        <Cell className="max-w-[150px] truncate text-t-secondary" title={r.campaign_name}>{r.campaign_name}</Cell>
                       </tr>
                     </Fragment>
                   );

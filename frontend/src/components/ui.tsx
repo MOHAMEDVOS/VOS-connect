@@ -118,7 +118,7 @@ export function Th({
 }: ThHTMLAttributes<HTMLTableCellElement>) {
   return (
     <th
-      className={`sticky top-0 z-30 bg-surface-card px-3 py-2.5 text-left text-[9px] font-black uppercase tracking-[0.15em] text-t-primary whitespace-nowrap border-b border-b-subtle ${className}`}
+      className={`sticky top-0 z-30 bg-surface-card px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.1em] text-t-secondary whitespace-nowrap border-b border-b-subtle ${className}`}
       {...rest}
     >
       {children}
@@ -133,6 +133,19 @@ export function Td({
 }: TdHTMLAttributes<HTMLTableCellElement>) {
   return (
     <td className={`px-3 py-2.5 text-[13px] align-middle ${className}`} {...rest}>
+      {children}
+    </td>
+  );
+}
+
+/** Table cell for dense lists: roomy enough to read, top-aligned so tall cells don't push the row's start off. */
+export function Cell({
+  children,
+  className = "",
+  ...rest
+}: TdHTMLAttributes<HTMLTableCellElement>) {
+  return (
+    <td className={`px-4 py-3.5 align-top text-[13px] text-t-primary ${className}`} {...rest}>
       {children}
     </td>
   );

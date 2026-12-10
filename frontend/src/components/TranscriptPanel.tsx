@@ -1,7 +1,7 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { api, errorMessage, type Intent, type TranscriptInfo } from "../api";
 import { useAudioElement } from "../lib/audioRegistry";
-import { Td } from "./ui";
+import { Cell } from "./ui";
 import TranscriptBox from "./TranscriptBox";
 import TranscriptText from "./TranscriptText";
 
@@ -52,7 +52,7 @@ function useTranscriptState(contactId: string, initial: TranscriptInfo | null) {
 
 /** The AI's read of the call: what it was about, and the intent. */
 function AiReview({ info }: { info: TranscriptInfo | null }): ReactNode {
-  if (info?.status === "processing") return <span className="text-t-muted">Transcribing… 1–2 min</span>;
+  if (info?.status === "processing") return <span className="text-t-secondary">Transcribing… 1–2 min</span>;
   if (info?.status === "failed") return <p className="text-[var(--semantic-error)]">{info.error}</p>;
   if (info?.status === "completed") {
     return (
@@ -62,11 +62,11 @@ function AiReview({ info }: { info: TranscriptInfo | null }): ReactNode {
             {INTENT_LABEL[info.intent]}
           </span>
         )}
-        <p className="line-clamp-3 text-t-secondary">{info.summary}</p>
+        <p className="line-clamp-3 text-[13px] leading-relaxed text-t-secondary">{info.summary}</p>
       </div>
     );
   }
-  return <span className="text-t-muted">—</span>;
+  return <span className="text-t-secondary">—</span>;
 }
 
 /** Table cells for one call: the AI review, then the full transcript shown straight away. */
@@ -86,10 +86,10 @@ export function TranscriptCells({
   const { info, busy, error, processing, start } = useTranscriptState(contactId, initial);
   return (
     <>
-      <Td className="min-w-[220px] max-w-[320px]" onClick={stop}>
+      <Cell className="min-w-[240px] max-w-[320px]" onClick={stop}>
         <AiReview info={info} />
-      </Td>
-      <Td onClick={stop} className="min-w-[160px] align-top">
+      </Cell>
+      <Cell onClick={stop} className="min-w-[160px] align-top">
         {info?.status === "completed" && (
           <div className="w-[460px] max-w-full">
             <TranscriptText contactId={contactId} audioUrl={audioUrl} />
@@ -101,7 +101,7 @@ export function TranscriptCells({
           </button>
         )}
         {error && <p className="text-[var(--semantic-error)]">{error}</p>}
-      </Td>
+      </Cell>
     </>
   );
 }
