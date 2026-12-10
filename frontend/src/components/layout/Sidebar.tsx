@@ -144,12 +144,24 @@ export function Sidebar() {
     >
       <div
         className={[
-          "flex h-14 shrink-0 items-center border-b border-[var(--b-divider)]",
-          sidebarCollapsed ? "justify-center px-2" : "justify-between px-4",
+          "flex shrink-0 items-center border-b border-[var(--b-divider)]",
+          sidebarCollapsed ? "flex-col justify-center gap-1 px-2 py-2.5" : "h-14 justify-between px-4",
         ].join(" ")}
       >
         <AnimatePresence mode="wait">
-          {!sidebarCollapsed && (
+          {sidebarCollapsed ? (
+            <motion.span
+              key="mark"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="font-bold text-[13px] tracking-[-0.5px] select-none"
+              style={{ color: "var(--accent)" }}
+            >
+              VOS
+            </motion.span>
+          ) : (
             <motion.div
               key="wordmark"
               initial={{ opacity: 0, x: -4 }}
