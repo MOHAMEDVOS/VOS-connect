@@ -11,9 +11,9 @@ from app.services.security import decode_access_token
 
 
 def is_owner_email(email: str) -> bool:
-    """The one account named by OWNER_EMAIL -- checked against server config,
-    not a database role, so it can't be granted by editing a row or a JWT."""
+    """The OWNER_EMAIL account, checked against config so no database row or token can grant it."""
     return email.lower() == get_settings().owner_email.lower()
+
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -24,6 +24,10 @@ class CurrentUser:
     tenant_id: UUID
     role: str
     email: str
+
+
+def is_admin(user: CurrentUser) -> bool:
+    return user.role in ("owner", "admin")
 
 
 async def current_user(
@@ -39,9 +43,7 @@ async def current_user(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token") from None
 
     user_id, tenant_id = UUID(payload["sub"]), UUID(payload["tenant"])
-    # Logins may never expire, so who someone is and what they may do is read fresh from the
-    # database, not the token: removing a team member or changing their role takes effect
-    # on their very next request.
+    # read per request, not from the token, so removals and role changes apply at once
     async with tenant_tx(tenant_id) as conn:
         row = await conn.fetchrow(
             "SELECT role, email::text AS email FROM users WHERE id = $1 AND is_active", user_id
@@ -52,7 +54,7 @@ async def current_user(
 
 
 async def require_admin(user: CurrentUser = Depends(current_user)) -> CurrentUser:
-    if user.role not in ("owner", "admin"):
+    if not is_admin(user):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin role required")
     return user
 
@@ -60,7 +62,6 @@ async def require_admin(user: CurrentUser = Depends(current_user)) -> CurrentUse
 async def require_owner(user: CurrentUser = Depends(current_user)) -> CurrentUser:
     """Gate for Settings -> Team: the one owner account, not a role."""
     if not is_owner_email(user.email):
-        # 404, not 403 -- a non-owner should not learn that a team-management
-        # feature exists at all.
+        # 404, not 403: non-owners must not learn the feature exists
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
     return user

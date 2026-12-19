@@ -1,14 +1,21 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, type LeadStatus } from "../api";
+import { api } from "../api";
 import { useLoad } from "../hooks/useLoad";
 import { useStatuses } from "../hooks/useStatuses";
 import BusiestTimes from "../components/BusiestTimes";
 import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
-import {
-  Card, Empty, ErrorNote, Spinner, STAGE, StatTile, StatusBadge, Td, Th,
-  answeredSub, fmtDuration, fmtPct, fmtPhone, fmtWhen,
-} from "../components/ui";
+import { Card } from "../components/ui/Card";
+import { Empty } from "../components/ui/Empty";
+import { ErrorNote } from "../components/ui/Notes";
+import { Spinner } from "../components/ui/Spinner";
+import { STAGE } from "../lib/funnel";
+import { StatTile } from "../components/ui/StatTile";
+import { StatusBadge } from "../components/ui/StatusBadge";
+import { Pill } from "../components/ui/Pill";
+import { Td, Th } from "../components/ui/Table";
+import { answeredSub, fmtDuration, fmtPct, fmtPhone, fmtWhen } from "../lib/format";
+import { PAGE_TITLE, SECTION_TITLE } from "../components/ui/styles";
 
 export default function CampaignDetail() {
   const { id } = useParams<{ id: string }>();
@@ -34,7 +41,7 @@ export default function CampaignDetail() {
       <Link to="/campaigns" className="text-sm text-t-primary hover:underline">
         ← Campaigns
       </Link>
-      <h1 className="text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">{campaign.name}</h1>
+      <h1 className={PAGE_TITLE}>{campaign.name}</h1>
       <p className="text-[14px] text-t-muted font-medium tracking-tight">
         {campaign.list_name ?? "No list name"}
         {campaign.mailed_at ? ` · mailed ${campaign.mailed_at}` : ""}
@@ -65,7 +72,7 @@ export default function CampaignDetail() {
       )}
 
       <Card className="mt-6 p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+        <h2 className={SECTION_TITLE}>
           Tracking numbers
         </h2>
         {campaign.tracking_numbers.length === 0 ? (
@@ -79,9 +86,7 @@ export default function CampaignDetail() {
                 <span className="tabular font-semibold">{fmtPhone(n.phone_e164)}</span>
                 <span className="text-t-muted">forwards to</span>
                 <span className="tabular">{fmtPhone(n.destination_e164)}</span>
-                <span className="rounded-full bg-[var(--surface-soft)] px-2 py-0.5 text-xs text-t-secondary">
-                  {n.provider}
-                </span>
+                <Pill>{n.provider}</Pill>
                 {!n.is_active && (
                   <span className="rounded-full bg-[var(--semantic-error-bg)] px-2 py-0.5 text-xs text-[var(--semantic-error)]">
                     inactive
@@ -123,7 +128,7 @@ export default function CampaignDetail() {
                     </Td>
                     <Td className="text-t-muted">{fmtWhen(l.first_contact_at)}</Td>
                     <Td className="text-t-muted">{fmtWhen(l.last_contact_at)}</Td>
-                    <Td><StatusBadge status={l.status as LeadStatus} custom={customStatuses} /></Td>
+                    <Td><StatusBadge status={l.status} custom={customStatuses} /></Td>
                   </tr>
                 ))}
               </tbody>

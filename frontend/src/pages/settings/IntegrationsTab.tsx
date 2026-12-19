@@ -1,19 +1,29 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { useLoad } from "../../hooks/useLoad";
-import { Card, ErrorNote, Spinner } from "../../components/ui";
+import { Card } from "../../components/ui/Card";
+import { ErrorNote } from "../../components/ui/Notes";
+import { Spinner } from "../../components/ui/Spinner";
+import AssemblyaiKeyCard from "./AssemblyaiKeyCard";
+import TextSettingEditor from "./TextSettingEditor";
+import TwilioCard from "./TwilioCard";
 
 export default function IntegrationsTab() {
-  const { data, error } = useLoad(() => api.integrations(), []);
+  const { data, error, setData } = useLoad(() => api.integrations(), []);
   const [copied, setCopied] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(null), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
 
   async function copy(label: string, text: string) {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(label);
-      setTimeout(() => setCopied(null), 1500);
     } catch {
-      /* clipboard blocked -- the URL is visible on screen anyway */
+      /* Clipboard blocked; the URL is still on screen. */
     }
   }
 
@@ -22,44 +32,13 @@ export default function IntegrationsTab() {
 
   return (
     <>
-      <Card className="p-5">
-        <h2 className="text-[15px] font-semibold text-t-primary">
-          Carrier connection
-        </h2>
-        <p className="mt-1 text-[13px] text-t-secondary">
-          Credentials are set in the server environment, not here — they are your
-          carrier account, shared across every client.
-        </p>
-
-        <ul className="mt-4 flex flex-col gap-3">
-          <li className="flex flex-wrap items-center gap-3">
-            <StatusDot on={data.twilio.configured} />
-            <span className="text-sm font-medium">Twilio</span>
-            <span className="text-sm text-t-muted">
-              {data.twilio.configured
-                ? `connected · ${data.twilio.account_sid_masked}`
-                : "not connected — set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN"}
-            </span>
-          </li>
-          <li className="flex flex-wrap items-center gap-3">
-            <StatusDot on={data.twilio.signature_verification} warn />
-            <span className="text-sm font-medium">Webhook signature checks</span>
-            <span className="text-sm text-t-muted">
-              {data.twilio.signature_verification
-                ? "on"
-                : "OFF — anyone can post fake leads. Never leave this off in production."}
-            </span>
-          </li>
-        </ul>
-      </Card>
+      <TwilioCard data={data} onChange={setData} />
+      <AssemblyaiKeyCard data={data} onChange={setData} />
 
       <Card className="mt-4 p-5">
-        <h2 className="text-[15px] font-semibold text-t-primary">
-          Webhook URLs
-        </h2>
+        <h2 className="text-[15px] font-semibold text-t-primary">Webhook URLs</h2>
         <p className="mt-1 text-[13px] text-t-secondary">
-          Numbers bought through this app are configured automatically. These are
-          for numbers you set up by hand.
+          Numbers bought through this app are configured automatically. These are for numbers you set up by hand.
         </p>
         <ul className="mt-4 flex flex-col gap-2">
           {[
@@ -68,9 +47,7 @@ export default function IntegrationsTab() {
           ].map(([label, url]) => (
             <li key={label} className="flex flex-wrap items-center gap-2">
               <span className="w-56 shrink-0 text-sm">{label}</span>
-              <code className="flex-1 overflow-x-auto rounded bg-[var(--surface-soft)] px-2 py-1 text-xs">
-                {url}
-              </code>
+              <code className="flex-1 overflow-x-auto rounded bg-[var(--surface-soft)] px-2 py-1 text-xs">{url}</code>
               <button
                 onClick={() => copy(label, url)}
                 className="rounded border border-b-subtle px-2 py-1 text-xs hover:bg-[var(--hover-overlay)]"
@@ -80,35 +57,44 @@ export default function IntegrationsTab() {
             </li>
           ))}
         </ul>
-        <p className="mt-4 text-xs text-t-muted">
-          Your public URL is <code className="rounded bg-[var(--surface-soft)] px-1">{data.public_base_url}</code>.
-          Twilio signs the full URL, so this must match exactly what they call or
-          every webhook fails its signature check.
-        </p>
+        <h3 className="mt-6 text-sm font-medium text-t-primary">Public URL</h3>
+        <TextSettingEditor
+          setting="public-url"
+          field="url"
+          data={data}
+          valueOf={(d) => d.public_base_url}
+          sourceOf={(d) => d.public_base_url_source}
+          label="Public URL"
+          onChange={setData}
+          note={
+            <>
+              The addresses above are built from this. Twilio signs the full URL, so it must match exactly what Twilio calls or every
+              webhook fails its signature check. Numbers you already own keep the old address at Twilio until you change it there, so
+              change this only when the site&apos;s address really changes.
+            </>
+          }
+        />
       </Card>
 
       <Card className="mt-4 p-5">
-        <h2 className="text-[15px] font-semibold text-t-primary">
-          Recording announcement
-        </h2>
-        <p className="mt-2 text-sm">
-          {data.recording_announcement || (
-            <span className="text-[var(--semantic-error)]">
-              None set — recording without notice is illegal in all-party consent states.
-            </span>
-          )}
-        </p>
+        <h2 className="text-[15px] font-semibold text-t-primary">Recording announcement</h2>
+        <p className="mt-1 text-[13px] text-t-secondary">Read to the caller before a recorded call connects.</p>
+        {!data.recording_announcement && (
+          <p className="mt-2 text-sm text-[var(--semantic-error)]">
+            None set — recording without notice is illegal in all-party consent states.
+          </p>
+        )}
+        <TextSettingEditor
+          setting="recording-announcement"
+          field="text"
+          data={data}
+          valueOf={(d) => d.recording_announcement}
+          sourceOf={(d) => d.recording_announcement_source}
+          label="Recording announcement"
+          multiline
+          onChange={setData}
+        />
       </Card>
     </>
-  );
-}
-
-function StatusDot({ on, warn = false }: { on: boolean; warn?: boolean }) {
-  return (
-    <span
-      className="h-2.5 w-2.5 shrink-0 rounded-full"
-      style={{ background: on ? "#0ca30c" : warn ? "#d03b3b" : "#94a3b8" }}
-      aria-label={on ? "connected" : "not connected"}
-    />
   );
 }

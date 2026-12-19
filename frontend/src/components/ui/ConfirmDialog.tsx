@@ -9,9 +9,8 @@ interface Props {
   onCancel: () => void;
 }
 
-/** In-page replacement for window.confirm, styled to match the app. */
 export function ConfirmDialog({ open, message, onConfirm, onCancel }: Props) {
-  // Portal: a fixed overlay inside the animated page wrapper gets cropped.
+  // Portal: an overlay inside the animated page wrapper gets cropped.
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -32,8 +31,8 @@ export function ConfirmDialog({ open, message, onConfirm, onCancel }: Props) {
           >
             <p className="whitespace-pre-line text-[14px] text-t-primary">{message}</p>
             <div className="mt-5 flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
-              <Button variant="danger" size="sm" onClick={onConfirm}>Confirm</Button>
+              <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+              <Button variant="danger" onClick={onConfirm}>Confirm</Button>
             </div>
           </motion.div>
         </motion.div>

@@ -1,4 +1,3 @@
-import re
 from datetime import date
 from typing import Annotated
 from uuid import UUID
@@ -6,14 +5,12 @@ from uuid import UUID
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 from pydantic_core import PydanticCustomError
 
+from app.models.statuses import STATUS_COLOR_PATTERN
 from app.services.phone import to_e164
 
 
 def _is_dialable(raw: str, normalized: str) -> bool:
-    """to_e164 guesses so inbound webhooks never fail; a number a person types in
-    must be real, or every call to it rings a dead line with no error.
-    No "+": must be a US number (10 digits, or 11 with a leading 1).
-    With "+": 8-15 digits, and +1 means exactly 11."""
+    """A typed number must be real, or calls to it ring dead. No "+": US number (10 digits, or 11 starting with 1); with "+": 8-15 digits, +1 means 11."""
     digits = normalized[1:]
     if raw.strip().startswith("+"):
         return 8 <= len(digits) <= 15 and (not digits.startswith("1") or len(digits) == 11)
@@ -42,14 +39,14 @@ class LoginRequest(BaseModel):
 
 class InviteUserRequest(BaseModel):
     email: EmailStr
-    # No password: they sign in with Google, matched by email. Set only for dev when allow_password_login is on.
+    # no password: Google sign-in matches by email (dev fallback only)
     password: str | None = Field(default=None, min_length=8)
     full_name: str | None = None
     role: str = Field(default="member", pattern="^(owner|admin|member)$")
 
 
 class GoogleLoginRequest(BaseModel):
-    credential: str  # the ID token JWT from Google Identity Services
+    credential: str
 
 
 class CampaignCreate(BaseModel):
@@ -104,21 +101,21 @@ class BulkDeleteRequest(BaseModel):
     ids: list[UUID] = Field(min_length=1, max_length=500)
 
 
-STATUS_COLORS = (
-    "#2563eb", "#0f9d58", "#d97706", "#dc2626",
-    "#7c3aed", "#0891b2", "#db2777", "#64748b",
-)
-
-
 class LeadStatusCreate(BaseModel):
     name: str = Field(min_length=1, max_length=40)
-    color: str = Field(pattern="^(" + "|".join(re.escape(c) for c in STATUS_COLORS) + ")$")
-    # Tells the AI when to pick this status. Optional: without it the AI only has the name.
+    color: str = Field(pattern=STATUS_COLOR_PATTERN)
+    # tells the AI when to pick this status
     description: str | None = Field(default=None, max_length=200)
 
 
 class StatusDescriptionUpdate(BaseModel):
     """Sets a custom status's description. Omitted or empty clears it."""
+    description: str | None = Field(default=None, max_length=200)
+
+
+class BuiltinStatusUpdate(BaseModel):
+    label: str = Field(min_length=1, max_length=40)
+    color: str = Field(pattern=STATUS_COLOR_PATTERN)
     description: str | None = Field(default=None, max_length=200)
 
 

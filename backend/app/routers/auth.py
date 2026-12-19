@@ -16,9 +16,9 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 _google_request = google_requests.Request()
 
 
-def _signed_in(row, *, email: str, avatar_url: str | None) -> dict:
+def _signed_in(row, *, avatar_url: str | None) -> dict:
     """The {token, user} shape every sign-in path returns."""
-    token = create_access_token(row["id"], row["tenant_id"], row["role"], email)
+    token = create_access_token(row["id"], row["tenant_id"])
     return ok({
         "token": token,
         "user": {
@@ -27,7 +27,7 @@ def _signed_in(row, *, email: str, avatar_url: str | None) -> dict:
             "email": row["email"],
             "full_name": row["full_name"],
             "role": row["role"],
-            "is_owner": is_owner_email(email),
+            "is_owner": is_owner_email(row["email"]),
             "avatar_url": avatar_url,
         },
     })
@@ -35,9 +35,7 @@ def _signed_in(row, *, email: str, avatar_url: str | None) -> dict:
 
 @router.post("/google")
 async def google_login(payload: GoogleLoginRequest):
-    """Verified Google token: sign in if invited, bootstrap a tenant for the
-    owner's first sign-in, otherwise reject -- Google proves identity, not
-    that an invite exists."""
+    """Verified Google token: sign in an invited user, or bootstrap the owner's tenant. Google proves identity, not an invite."""
     settings = get_settings()
     if not settings.google_client_id:
         raise HTTPException(
@@ -69,11 +67,12 @@ async def google_login(payload: GoogleLoginRequest):
                     status.HTTP_403_FORBIDDEN,
                     "This Google account has not been added. Ask the account owner to invite you.",
                 )
-            # First sign-in of the owner creates their tenant; only this function may write tenants (migration 002).
+            # only bootstrap_owner_tenant may write tenants (migration 002)
+            local = email.split("@")[0]
             row = await conn.fetchrow(
                 "SELECT * FROM bootstrap_owner_tenant($1, $2, $3, $4, $5, $6)",
-                claims.get("name") or email.split("@")[0],
-                email.split("@")[0].lower().replace(".", "-")[:60],
+                claims.get("name") or local,
+                local.lower().replace(".", "-")[:60],
                 email, claims.get("name"), google_sub, claims.get("picture"),
             )
             await set_tenant(conn, row["tenant_id"])
@@ -86,13 +85,12 @@ async def google_login(payload: GoogleLoginRequest):
                 row["id"], google_sub, claims.get("picture"),
             )
 
-    return _signed_in(row, email=email, avatar_url=row["avatar_url"])
+    return _signed_in(row, avatar_url=row["avatar_url"])
 
 
 @router.post("/login")
 async def login(payload: LoginRequest):
-    """Email+password fallback, dev/test only -- disabled in any deployed
-    environment via ALLOW_PASSWORD_LOGIN=false."""
+    """Email+password fallback for dev/test only (ALLOW_PASSWORD_LOGIN)."""
     if not get_settings().allow_password_login:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
 
@@ -106,7 +104,7 @@ async def login(payload: LoginRequest):
     if not row["is_active"]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Account is disabled")
 
-    return _signed_in(row, email=row["email"], avatar_url=None)
+    return _signed_in(row, avatar_url=None)
 
 
 @router.get("/me")
@@ -126,8 +124,7 @@ async def me(user: CurrentUser = Depends(current_user)):
 
 @router.post("/users")
 async def invite_user(payload: InviteUserRequest, user: CurrentUser = Depends(require_owner)):
-    """Add a user to the owner's tenant. They sign in with Google using this
-    exact email -- no password is set unless the dev fallback is enabled."""
+    """Add a user to the owner's tenant. They sign in with Google using this exact email."""
     settings = get_settings()
     pw_hash = None
     if payload.password:
@@ -145,7 +142,7 @@ async def invite_user(payload: InviteUserRequest, user: CurrentUser = Depends(re
         if existing and existing["is_active"]:
             raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
         if existing:
-            # Re-inviting a removed person reactivates their old row so their history stays on one account.
+            # re-invite reactivates the old row so history stays on one account
             row = await conn.fetchrow(
                 """
                 UPDATE users
@@ -181,8 +178,7 @@ async def list_users(user: CurrentUser = Depends(require_owner)):
 
 @router.delete("/users/{user_id}")
 async def remove_user(user_id: UUID, user: CurrentUser = Depends(require_owner)):
-    """Deactivates rather than deletes -- their past status changes stay
-    attributed to a real account in the audit trail."""
+    """Deactivates rather than deletes, so past status changes stay attributed."""
     if user_id == user.id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "You cannot remove your own account")
 

@@ -1,10 +1,18 @@
 import { useState, type FormEvent } from "react";
-import { api, errorMessage, STATUS_COLORS } from "../../api";
+import { api, errorMessage } from "../../api";
 import { useConfirm } from "../../hooks/useConfirm";
 import { useLoad } from "../../hooks/useLoad";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
-import { Card, Empty, ErrorNote, Spinner, Td, Th } from "../../components/ui";
-import { INPUT, ADMIN_ONLY, BTN } from "./shared";
+import { Card } from "../../components/ui/Card";
+import { Empty } from "../../components/ui/Empty";
+import { ErrorNote } from "../../components/ui/Notes";
+import { Spinner } from "../../components/ui/Spinner";
+import { Td, Th } from "../../components/ui/Table";
+import { ADMIN_ONLY } from "./shared";
+import { BTN, INPUT } from "../../components/ui/styles";
+import { STATUS_COLORS } from "../../lib/statusStyle";
+import ColorSwatches from "../../components/ui/ColorSwatches";
+import BuiltinStatuses from "./BuiltinStatuses";
 
 export default function StatusesTab({ canEdit }: { canEdit: boolean }) {
   const [error, setError] = useState<string | null>(null);
@@ -16,6 +24,7 @@ export default function StatusesTab({ canEdit }: { canEdit: boolean }) {
   const { confirm, dialogProps } = useConfirm();
 
   const { data: rows, error: loadError, reload: load } = useLoad(() => api.leadStatuses(), []);
+  const message = loadError || error;
 
   async function add(e: FormEvent) {
     e.preventDefault();
@@ -55,7 +64,7 @@ export default function StatusesTab({ canEdit }: { canEdit: boolean }) {
 
   return (
     <>
-      {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
+      {message && <div className="mb-4"><ErrorNote message={message} /></div>}
 
       {!canEdit && <p className="mb-4 text-sm text-t-muted">{ADMIN_ONLY}</p>}
       {canEdit && <Card className="p-5">
@@ -90,28 +99,15 @@ export default function StatusesTab({ canEdit }: { canEdit: boolean }) {
           </label>
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">Color</span>
-            <div className="flex items-center gap-1.5 py-2">
-              {STATUS_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  aria-label={`Use color ${c}`}
-                  onClick={() => setColor(c)}
-                  className="h-6 w-6 rounded-full"
-                  style={{
-                    background: c,
-                    outline: color === c ? "2px solid var(--b-focus)" : "none",
-                    outlineOffset: "2px",
-                  }}
-                />
-              ))}
-            </div>
+            <div className="py-2"><ColorSwatches value={color} onChange={setColor} /></div>
           </div>
           <button type="submit" disabled={busy} className={BTN}>
             {busy ? "Adding…" : "Add status"}
           </button>
         </form>
       </Card>}
+
+      <BuiltinStatuses canEdit={canEdit} />
 
       <Card className="mt-4 overflow-hidden">
         {!rows ? (

@@ -1,19 +1,14 @@
-import React from "react";
+import type { ReactNode } from "react";
 import { motion } from "framer-motion";
 
 interface Props {
-  children: React.ReactNode;
+  children: ReactNode;
   className?: string;
-  /** elevated = the full 4-layer card shadow */
-  elevated?: boolean;
-  /** hover lift, on by default */
   lift?: boolean;
 }
 
-/* Shadow-as-border: there is no `border` here. The 1px edge is the first layer
-   of the box-shadow, which is what keeps edges crisp on both themes without a
-   colour that has to be re-picked per mode. */
-export function Card({ children, className = "", elevated = false, lift = true }: Props) {
+/* Shadow-as-border: no CSS border, so edges stay crisp in both themes. */
+export function Card({ children, className = "", lift = true }: Props) {
   return (
     <motion.div
       whileHover={
@@ -21,9 +16,7 @@ export function Card({ children, className = "", elevated = false, lift = true }
       }
       className={[
         "rounded-xl bg-surface-card text-t-primary transition-shadow duration-200",
-        elevated
-          ? "shadow-card hover:shadow-[var(--shadow-card-hover)]"
-          : "shadow-border hover:shadow-[var(--shadow-soft)]",
+        "shadow-border hover:shadow-[var(--shadow-soft)]",
         className,
       ].join(" ")}
     >

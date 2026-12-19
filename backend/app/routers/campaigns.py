@@ -66,9 +66,7 @@ async def update_campaign(
 
 @router.post("/bulk-delete")
 async def bulk_delete(payload: BulkDeleteRequest, user: CurrentUser = Depends(require_admin)):
-    """Hard delete, cascading to leads/contacts/history. Skips a campaign with
-    an active number instead -- release it first, or the next call fails
-    "not in service" with no clear error."""
+    """Hard delete (cascades). Skips a campaign with an active number, which must be released first."""
     deleted, blocked = [], []
     async with tenant_tx(user.tenant_id) as conn:
         for campaign_id in payload.ids:

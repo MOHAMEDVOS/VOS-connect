@@ -11,16 +11,15 @@ _DEV_DB_PASSWORD = "resva_local_dev"   # committed in this file, so public
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # The OWNER role: runs migrations only, because table owners bypass row-level security.
-    database_url: str = "postgresql://resva_app:resva_local_dev@localhost:5432/resva_test"
+    # migrations only: table owners bypass row-level security
+    database_url: str = f"postgresql://resva_app:{_DEV_DB_PASSWORD}@localhost:5432/resva_test"
 
-    # The unprivileged role the app serves requests as; an owner would silently disable tenant isolation.
+    # unprivileged on purpose: an owner would bypass tenant isolation
     app_db_user: str = "resva_app"
-    app_db_password: str = "resva_local_dev"
+    app_db_password: str = _DEV_DB_PASSWORD
 
     @property
     def app_database_url(self) -> str:
-        """database_url with the credentials swapped for the app role."""
         parts = urlsplit(self.database_url)
         host = parts.hostname or "localhost"
         netloc = f"{self.app_db_user}:{quote(self.app_db_password, safe='')}@{host}"
@@ -30,29 +29,26 @@ class Settings(BaseSettings):
 
     # Placeholder: tokens are trusted by claim alone, so anyone could forge one. See assert_jwt_secret_configured.
     jwt_secret: str = _PLACEHOLDER_JWT_SECRET
-    jwt_algorithm: str = "HS256"
-    # 0 = logins never expire. Safe only because current_user re-checks the users table on
-    # every request, so removing someone from the team still cuts them off at once.
+    # 0 = no expiry
     jwt_expire_minutes: int = 0
 
     # OAuth Client ID from Google Cloud Console: public by design, not a secret.
     google_client_id: str = ""
 
-    # The one account that sees Settings -> Team; every other user, admins included, never does.
+    # the one account that sees Settings -> Team
     owner_email: str = ""
 
     # Dev/test only: allow email+password login. Off in every deployed environment.
     allow_password_login: bool = False
 
-    # Twilio signs every webhook with the account auth token.
+    # Twilio signs webhooks with this token
     twilio_auth_token: str = ""
     # Only disable for local testing -- never in a deployed environment.
     verify_webhook_signatures: bool = True
 
     twilio_account_sid: str = ""
 
-    # Several states require all-party consent before recording. Leave this set
-    # unless you have confirmed every state you campaign in is one-party.
+    # all-party-consent states need this notice; keep it unless every campaign state is one-party
     recording_announcement: str = (
         "This call may be recorded for quality purposes."
     )
@@ -61,7 +57,7 @@ class Settings(BaseSettings):
     google_service_account_json: str = ""
     google_exports_folder_id: str = ""
 
-    # Call transcripts: AssemblyAI transcribes, Groq summarises. Unset = the Transcribe button names the missing key.
+    # unset keys: the Transcribe button names the missing one
     assemblyai_api_key: str = ""
     groq_api_key: str = ""
 

@@ -4,6 +4,8 @@ import { api, getToken, onSessionExpired, setToken, type User } from "./api";
 
 interface AuthState {
   user: User | null;
+  /** False for members: they can see leads but not change settings or start transcripts. */
+  canEdit: boolean;
   ready: boolean;
   loginWithGoogle: (credential: string) => Promise<void>;
   logout: () => void;
@@ -15,7 +17,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
 
-  // Verify a stored token with the API: it may have expired while the tab was closed.
+  // The stored token may have expired while the tab was closed.
   useEffect(() => {
     if (!getToken()) {
       setReady(true);
@@ -24,11 +26,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api
       .me()
       .then(setUser)
-      .catch(() => setToken(null))
+      // A 401 already cleared the token in request(); other errors keep it for the next load.
+      .catch(() => {})
       .finally(() => setReady(true));
   }, []);
 
-  // A token that expires mid-session signs the user out, so the login page shows instead of errors.
   useEffect(() => {
     onSessionExpired(() => setUser(null));
     return () => onSessionExpired(null);
@@ -45,8 +47,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  const canEdit = !!user && user.role !== "member";
+
   return (
-    <Ctx.Provider value={{ user, ready, loginWithGoogle, logout }}>
+    <Ctx.Provider value={{ user, canEdit, ready, loginWithGoogle, logout }}>
       {children}
     </Ctx.Provider>
   );

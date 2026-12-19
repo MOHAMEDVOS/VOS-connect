@@ -4,12 +4,7 @@ _DIGITS = re.compile(r"\D")
 
 
 def to_e164(raw: str | None) -> str | None:
-    """Normalise a carrier-supplied number to E.164.
-
-    Twilio sends numbers in inconsistent formats depending on the source --
-    +15551234567, 5551234567, or (555) 123-4567. Storing a single canonical form
-    is what lets us match a homeowner across calls and texts.
-    """
+    """Normalise a carrier number to E.164, so one homeowner matches across calls and texts."""
     if not raw:
         return None
     raw = raw.strip()
@@ -23,14 +18,19 @@ def to_e164(raw: str | None) -> str | None:
     return f"+1{digits}" if len(digits) == 10 else f"+{digits}"
 
 
-def phone_search_clause(q: str | None, args: list, column: str) -> str | None:
-    """SQL for "phone contains these digits", or None when q has no digits.
+def display_phone(e164: str | None) -> str:
+    """'(602) 555-0123' for a US number; anything else is shown as stored."""
+    if not e164:
+        return ""
+    digits = _DIGITS.sub("", e164)
+    if len(digits) == 11 and digits[0] == "1":
+        digits = digits[1:]
+    if len(digits) == 10:
+        return f"({digits[0:3]}) {digits[3:6]}-{digits[6:10]}"
+    return e164
 
-    Formatting is ignored: "(555) 888-12" and "+1 555 888 12" both reduce to
-    digits and match inside the stored E.164 number. `args` gets the parameter.
-    """
+
+def phone_search_pattern(q: str | None) -> str | None:
+    """LIKE pattern for "phone contains these digits" (formatting ignored), or None when q has no digits."""
     digits = _DIGITS.sub("", q or "")
-    if not digits:
-        return None
-    args.append(f"%{digits}%")
-    return f"{column} LIKE ${len(args)}"
+    return f"%{digits}%" if digits else None

@@ -5,12 +5,9 @@ interface Props {
   words: TranscriptWord[] | null | undefined;
   audioEl: HTMLAudioElement | null;
   fallbackText: string;
-  /** Tailwind max-height class for the scrolling text; the cell uses it to show part of a call. */
   maxHeight?: string;
 }
 
-/** Index of the word active at `time`: the last word that has started by then, or -1.
- *  Words are in time order, so a binary search finds it. */
 function findActiveIndex(words: TranscriptWord[], time: number): number {
   let lo = 0;
   let hi = words.length - 1;
@@ -29,8 +26,8 @@ function findActiveIndex(words: TranscriptWord[], time: number): number {
 
 interface Segment {
   speaker: string | null;
-  from: number; // first word index
-  to: number; // one past the last word index
+  from: number;
+  to: number;
 }
 
 function buildSegments(words: TranscriptWord[]): Segment[] {
@@ -48,27 +45,14 @@ const BOX = "overflow-hidden rounded-xl border border-b-medium bg-surface-card";
 const SCROLL = "custom-scrollbar overflow-y-auto px-3 py-2.5 text-[12px] leading-relaxed text-t-secondary";
 const AUTO_SCROLL_PAUSE_MS = 3000;
 
-/** The call transcript. With words and a playing audio element, the word being spoken is
- *  highlighted and the box follows it; otherwise it shows the plain text. */
 export default function TranscriptBox({ words, audioEl, fallbackText, maxHeight = "max-h-[220px]" }: Props) {
-  if (!words?.length) {
-    return (
-      <div className={BOX}>
-        <div className={`${SCROLL} ${maxHeight}`}>
-          <pre className="whitespace-pre-wrap font-sans">{fallbackText || "No speech was detected."}</pre>
-        </div>
-      </div>
-    );
-  }
-  if (!audioEl) {
-    return (
-      <Frame hint="Press Play, then click a word to jump there">
-        <div className={`${SCROLL} ${maxHeight}`}>
-          <pre className="whitespace-pre-wrap font-sans">{fallbackText || "No speech was detected."}</pre>
-        </div>
-      </Frame>
-    );
-  }
+  const plain = (
+    <div className={`${SCROLL} ${maxHeight}`}>
+      <pre className="whitespace-pre-wrap font-sans">{fallbackText || "No speech was detected."}</pre>
+    </div>
+  );
+  if (!words?.length) return <div className={BOX}>{plain}</div>;
+  if (!audioEl) return <Frame hint="Press Play, then click a word to jump there">{plain}</Frame>;
   return <KaraokeBox words={words} audioEl={audioEl} maxHeight={maxHeight} />;
 }
 
@@ -105,7 +89,6 @@ const WORD_STATE: Record<WordState, string> = {
   future: "text-t-primary hover:bg-[var(--surface-soft)]",
 };
 
-// memo + primitive props: a new active word re-renders only the two words that changed.
 const WordButton = memo(function WordButton({ index, word, start, state, onPick, register }: WordButtonProps) {
   return (
     <>
@@ -126,8 +109,8 @@ function KaraokeBox({ words, audioEl, maxHeight }: { words: TranscriptWord[]; au
   const [active, setActive] = useState(-1);
   const boxRef = useRef<HTMLDivElement>(null);
   const wordEls = useRef<(HTMLButtonElement | null)[]>([]);
-  const pausedUntil = useRef(0); // auto-scroll is paused until this time after the user scrolls
-  const autoScrollTop = useRef(-1); // scrollTop we set ourselves, so our own scrolls do not count as the user's
+  const pausedUntil = useRef(0);
+  const autoScrollTop = useRef(-1);
   const segments = useMemo(() => buildSegments(words), [words]);
 
   const register = useCallback((i: number, el: HTMLButtonElement | null) => {
@@ -137,7 +120,7 @@ function KaraokeBox({ words, audioEl, maxHeight }: { words: TranscriptWord[]; au
   const jumpTo = useCallback(
     (time: number) => {
       audioEl.currentTime = time;
-      // play() rejects if the user pauses again before it starts; nothing to undo then.
+      // play() rejects if the user pauses again before it starts.
       if (audioEl.paused) void audioEl.play().catch(() => {});
     },
     [audioEl]

@@ -7,11 +7,9 @@ interface Props {
   onClear: () => void;
   onDelete: () => void;
   deleting?: boolean;
-  /** Shown for the noun being deleted, e.g. "lead" -> "3 leads selected". */
   noun: string;
 }
 
-/** Floating action bar for a checkbox selection. */
 export function BulkActionBar({ count, onClear, onDelete, deleting, noun }: Props) {
   return (
     <AnimatePresence>
@@ -34,7 +32,7 @@ export function BulkActionBar({ count, onClear, onDelete, deleting, noun }: Prop
             >
               Clear
             </button>
-            <Button variant="danger" size="sm" onClick={onDelete} disabled={deleting}>
+            <Button variant="danger" onClick={onDelete} disabled={deleting}>
               <Trash2 size={13} />
               {deleting ? "Deleting…" : "Delete"}
             </Button>

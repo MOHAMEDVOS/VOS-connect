@@ -1,7 +1,4 @@
-"""Per-call transcripts. Started by a button (it costs money), run in the
-background, saved once. Transcript text is private customer speech: tenant-scoped,
-never logged, never in a URL, never cached, and only returned by the GET below --
-list endpoints carry the summary and intent but not the text."""
+"""Per-call transcripts, started by a button (it costs money). Text is private: returned only by the GET, never cached or logged."""
 
 from uuid import UUID
 
@@ -14,26 +11,18 @@ from app.services.responses import ok
 
 router = APIRouter(prefix="/api/recordings", tags=["transcripts"])
 
-_STATUS = "SELECT status, summary, intent, error FROM call_transcripts WHERE contact_id = $1"
-
 
 @router.post("/{contact_id}/transcribe")
 async def transcribe(
     contact_id: UUID, background: BackgroundTasks, user: CurrentUser = Depends(require_admin)
 ):
-    if missing := transcription.missing_key():
-        raise HTTPException(status.HTTP_409_CONFLICT, f"Transcription is not set up: add {missing} to the server settings")
-    async with tenant_tx(user.tenant_id) as conn:
-        url = await conn.fetchval(
-            "SELECT recording_url FROM contacts WHERE id = $1 AND kind = 'call'", contact_id
-        )
-        if not url:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
-        started = await transcription.claim_job(conn, user.tenant_id, contact_id)
-        row = started or await conn.fetchrow(_STATUS, contact_id)
-    if started:
-        background.add_task(transcription.run_transcription, user.tenant_id, contact_id, url)
-    return ok(dict(row))
+    try:
+        await transcription.start_transcript(background, user.tenant_id, contact_id)
+    except transcription.MissingKey as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Transcription is not set up: add {exc} to the server settings") from None
+    except transcription.NoRecording:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found") from None
+    return ok(dict(await transcription.job_row(user.tenant_id, contact_id)))
 
 
 @router.get("/{contact_id}/transcript")
@@ -42,7 +31,7 @@ async def get_transcript(
 ):
     async with tenant_tx(user.tenant_id) as conn:
         row = await conn.fetchrow(
-            "SELECT status, summary, intent, error, transcript, words FROM call_transcripts WHERE contact_id = $1",
+            f"SELECT {transcription.JOB_COLUMNS}, transcript, words FROM call_transcripts WHERE contact_id = $1",
             contact_id,
         )
     if row is None:

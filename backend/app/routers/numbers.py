@@ -1,9 +1,4 @@
-"""Tracking number management -- the setup flow.
-
-Search a number, pick a destination, set call options, activate. Buying here
-also configures the number's webhooks, so nothing has to be pasted into the
-Twilio console afterward.
-"""
+"""Tracking numbers: search, buy and attach to a campaign. Buying also sets the webhooks, so nothing is pasted into Twilio."""
 
 from uuid import UUID
 
@@ -54,12 +49,7 @@ async def search_available(
 async def purchase(
     payload: PurchaseNumberRequest, user: CurrentUser = Depends(require_admin)
 ):
-    """Buy a number from Twilio and attach it to a campaign.
-
-    Twilio is charged first, then we record it. If the insert failed after a
-    successful purchase we would be paying for a number we do not know about,
-    so a failure here releases it back rather than leaking the rental.
-    """
+    """Buy from Twilio, then record it; if the insert fails after buying, release what we bought."""
     async with tenant_tx(user.tenant_id) as conn:
         campaign = await conn.fetchrow(
             "SELECT id, name FROM campaigns WHERE id = $1", payload.campaign_id
@@ -75,12 +65,12 @@ async def purchase(
     try:
         async with tenant_tx(user.tenant_id) as conn:
             row = await conn.fetchrow(
-                """
+                f"""
                 INSERT INTO tracking_numbers (
                     tenant_id, campaign_id, name, phone_e164, destination_e164,
                     provider, provider_number_id, whisper_message, record_calls, forward_sms
                 )
-                VALUES ($1,$2,$3,$4,$5,'twilio',$6,$7,$8,$9)
+                VALUES ($1,$2,$3,$4,$5,'{twilio_client.PROVIDER}',$6,$7,$8,$9)
                 RETURNING id, name, phone_e164, destination_e164, provider,
                           is_active, whisper_message, record_calls, forward_sms
                 """,
@@ -90,7 +80,7 @@ async def purchase(
                 payload.record_calls, payload.forward_sms,
             )
     except Exception:
-        # Release only what this call bought; a number that was already ours stays in the account.
+        # release only what this call bought; a number that was already ours stays
         if not already_owned:
             await twilio_client.release_number(provider_number_id)
         raise
@@ -108,7 +98,7 @@ async def update_number(
 
     sets = build_set_clause(fields)
     async with tenant_tx(user.tenant_id) as conn:
-        # A released number is gone from Twilio; re-enabling it here would claim a number we no longer own.
+        # a released number is gone from Twilio; re-enabling it would claim a number we no longer own
         row = await conn.fetchrow(
             f"""UPDATE tracking_numbers SET {sets} WHERE id = $1 AND is_active
                 RETURNING id, name, phone_e164, destination_e164, is_active,
@@ -127,11 +117,7 @@ async def update_number(
 
 @router.delete("/{number_id}")
 async def release(number_id: UUID, user: CurrentUser = Depends(require_admin)):
-    """Release a number back to Twilio and mark it inactive.
-
-    The row is kept, not deleted -- leads already attributed to it would lose
-    their history otherwise.
-    """
+    """Release the number to Twilio and mark it inactive; the row stays so attributed leads keep history."""
     async with tenant_tx(user.tenant_id) as conn:
         row = await conn.fetchrow(
             "SELECT provider, provider_number_id FROM tracking_numbers WHERE id = $1",
@@ -140,7 +126,7 @@ async def release(number_id: UUID, user: CurrentUser = Depends(require_admin)):
         if row is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Number not found")
 
-        if row["provider"] == "twilio" and row["provider_number_id"]:
+        if row["provider"] == twilio_client.PROVIDER and row["provider_number_id"]:
             await twilio_client.release_number(row["provider_number_id"])
 
         await conn.execute(

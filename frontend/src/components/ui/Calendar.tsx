@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
-/** Local calendar date as YYYY-MM-DD. Never toISOString(): that is UTC and lands a day off in the evening. */
+/** Local date as YYYY-MM-DD. Never toISOString(): it is UTC and lands a day off in the evening. */
 export const toIso = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -36,8 +36,6 @@ export function MonthArrow({ dir, onClick }: { dir: "prev" | "next"; onClick: ()
   );
 }
 
-/** One month grid. `edge` days are solid (the picked day, or the ends of a range);
- *  `inRange` days between the ends get a soft band. */
 export function CalendarMonth({
   month, onSelect, edge, inRange,
 }: {
@@ -84,7 +82,7 @@ export function CalendarMonth({
               className={`mx-auto flex h-8 w-8 items-center justify-center rounded-full text-xs transition-colors ${
                 isEdge
                   ? "font-semibold"
-                  : `hover:bg-[var(--hover-overlay)] ${iso === today ? "font-semibold ring-1 ring-b-focus" : ""}`
+                  : `hover:bg-[var(--hover-overlay)] ${iso === today ? "font-semibold ring-1" : ""}`
               }`}
             >
               {day}

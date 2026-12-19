@@ -1,7 +1,6 @@
 import React, { useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { animate } from "animejs";
 import {
   LayoutDashboard,
   Phone,
@@ -15,8 +14,7 @@ import { useAuth } from "../../auth";
 import { useUi } from "../../store/ui";
 import type { User } from "../../api";
 
-/** Google's picture, when we have one; otherwise the initial-letter fallback.
- *  A failed image load (revoked/expired picture URL) falls back the same way. */
+/** Google picture, or the initial when there is none or it fails to load. */
 function UserAvatar({ user, size }: { user: User | null | undefined; size: number }) {
   const [imgFailed, setImgFailed] = useState(false);
   const initial = (user?.full_name || user?.email || "U").charAt(0).toUpperCase();
@@ -71,68 +69,25 @@ export function Sidebar() {
   const location = useLocation();
 
   const themeButtonRef = useRef<HTMLButtonElement>(null);
-  const isRippling = useRef(false);
 
-  /* ── Theme toggle: circular clip-path wipe from the button outward ── */
+  // The new theme grows out of the button in a circle; the button itself stays still.
   const handleThemeToggle = () => {
-    if (isRippling.current) return;
-
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } };
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduceMotion) {
-      toggleTheme();
-      return;
-    }
-
-    isRippling.current = true;
-
-    const btn = themeButtonRef.current;
-    const rect = btn?.getBoundingClientRect();
-    const cx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
-    const cy = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
-
-    const nextTheme = theme === "light" ? "dark" : "light";
-    const rippleColor = nextTheme === "dark" ? "#070d19" : "#f5f8fd";
-
-    const overlay = document.createElement("div");
-    overlay.style.cssText = `
-      position: fixed;
-      inset: 0;
-      z-index: 9998;
-      pointer-events: none;
-      background: ${rippleColor};
-      clip-path: circle(0% at ${cx}px ${cy}px);
-      will-change: clip-path;
-    `;
-    document.body.appendChild(overlay);
-
-    if (btn) {
-      animate(btn, { rotateY: [0, 360], duration: 600, ease: "cubicBezier(0.4, 0, 0.2, 1)" });
-    }
-
-    setTimeout(() => toggleTheme(), 360);
-
-    animate(overlay, {
-      clipPath: [
-        { to: `circle(0% at ${cx}px ${cy}px)` },
-        { to: `circle(150% at ${cx}px ${cy}px)` },
-      ],
-      duration: 600,
-      ease: "cubicBezier(0.4, 0, 0.2, 1)",
-      onComplete: () => {
-        animate(overlay, {
-          opacity: [1, 0],
-          duration: 280,
-          ease: "cubicBezier(0.16, 1, 0.3, 1)",
-          onComplete: () => {
-            overlay.remove();
-            isRippling.current = false;
-          },
-        });
-      },
+    const rect = themeButtonRef.current?.getBoundingClientRect();
+    if (!doc.startViewTransition || reduceMotion || !rect) return toggleTheme();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    doc.startViewTransition(toggleTheme).ready.then(() => {
+      document.documentElement.animate(
+        { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+        { duration: 480, easing: "cubic-bezier(0.16, 1, 0.3, 1)", pseudoElement: "::view-transition-new(root)" },
+      );
     });
   };
 
-  const inkText = theme === "dark" ? "#e9eff9" : "#0d1b2e";
+  const inkText = "var(--t-primary)";
 
   return (
     <aside

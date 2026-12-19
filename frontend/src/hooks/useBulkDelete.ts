@@ -1,7 +1,6 @@
-import { errorMessage } from "../api";
 import { useCallback, useState } from "react";
+import { errorMessage } from "../api";
 
-/** Confirm, then run and report the result; `onResult` handles its shape. */
 export function useBulkDelete<T>(
   run: (ids: string[]) => Promise<T>,
   confirmMessage: (count: number) => string,

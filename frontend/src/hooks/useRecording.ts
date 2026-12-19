@@ -1,36 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
-import { errorMessage, expireSession, getToken } from "../api";
-import { registerAudio } from "../lib/audioRegistry";
-import { fmtDuration } from "../components/ui";
+import { errorMessage, fetchBlob } from "../api";
+import { pauseOthers, registerAudio } from "../lib/audioRegistry";
 
-export function fmtTime(seconds: number): string {
-  return Number.isFinite(seconds) ? fmtDuration(Math.floor(seconds)) : "0:00";
-}
-
-/** The recording file, fetched with the login token (a plain link cannot send it). */
-async function fetchRecording(url: string): Promise<Blob> {
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${getToken() ?? ""}` } });
-  if (res.status === 401) expireSession();
-  if (!res.ok) throw new Error(`Could not load recording (${res.status})`);
-  return res.blob();
-}
-
-/** Save the recording to the user's computer under `filename`. */
-export async function downloadRecording(url: string, filename: string): Promise<void> {
-  const href = URL.createObjectURL(await fetchRecording(url));
-  const a = Object.assign(document.createElement("a"), { href, download: filename });
-  a.click();
-  URL.revokeObjectURL(href);
-}
-
-/** Playback state for a recording served from our own authenticated endpoint.
- *
- *  A plain <audio src> cannot send an Authorization header, so the file is
- *  fetched with the token and handed to the element as a blob URL. Loading is
- *  deferred until the user asks to play -- recordings are large and a list of
- *  fifty would otherwise pull every one of them on render. Render
- *  `<audio {...audioProps} />` once `src` is set.
- */
+/** Fetched with the login token as a blob URL on first play, so a long list downloads nothing up front. */
 export function useRecording(url: string) {
   const [src, setSrc] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -39,7 +11,7 @@ export function useRecording(url: string) {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const unregisterAudio = useRef<(() => void) | null>(null);
-  // Registered under the url so the call's transcript can follow this element.
+  // Registered by url so a transcript can follow this element.
   const setAudio = useCallback(
     (el: HTMLAudioElement | null) => {
       audioRef.current = el;
@@ -75,7 +47,7 @@ export function useRecording(url: string) {
     setLoading(true);
     setError(null);
     try {
-      const blob = await fetchRecording(url);
+      const blob = await fetchBlob(url);
       objectUrl.current = URL.createObjectURL(blob);
       setSrc(objectUrl.current);
     } catch (e) {
@@ -92,7 +64,7 @@ export function useRecording(url: string) {
     else void audio.play().catch(() => {});
   }
 
-  /** Jump to a point, as a fraction (0–1) of the recording. */
+  /** Jump to a 0–1 fraction of the recording. */
   function seek(ratio: number) {
     const audio = audioRef.current;
     if (!audio || !duration) return;
@@ -106,8 +78,7 @@ export function useRecording(url: string) {
     autoPlay: true,
     className: "hidden",
     onPlay: (e: SyntheticEvent<HTMLAudioElement>) => {
-      // One call at a time: starting this one pauses any other player on the page.
-      document.querySelectorAll("audio").forEach((a) => a !== e.currentTarget && a.pause());
+      pauseOthers(e.currentTarget);
       setPlaying(true);
     },
     onPause: () => setPlaying(false),

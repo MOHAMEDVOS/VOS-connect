@@ -1,18 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion, useMotionValue, useSpring } from "framer-motion";
+import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring } from "framer-motion";
 import { createTimeline, animate, stagger } from "animejs";
 import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 
-/**
- * Login, ported from the VOS design system then re-themed blue.
- *
- * The original used a shared Mux video background -- an external asset we
- * don't own, billed to someone else's account. Replaced with an owned local
- * video file (public/video/blue-light-tunnel.mp4), so this page has no
- * third-party dependency. Split into a branding panel (aurora + dot grid +
- * particles + cursor spotlight, wordmark lockup) and a form panel.
- */
+/** The background video is our own file, not a shared third-party asset. */
 
 declare global {
   interface Window {
@@ -39,7 +31,6 @@ const PARTICLES = [
   { top: "12%", left: "55%", size: 7, blur: 3, duration: 12 },
 ];
 
-/** Slowly drifting blue aurora, CSS-only -- no video, no external asset. */
 function GradientMesh() {
   return (
     <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
@@ -50,12 +41,10 @@ function GradientMesh() {
   );
 }
 
-/** Slow-panning dot grid, layered under the particles and spotlight. */
 function DotGrid() {
   return <div className="dot-grid absolute inset-0 z-[1] pointer-events-none" />;
 }
 
-/** A handful of small floating accent dots, same blur technique as the aurora. */
 function FloatingParticles() {
   return (
     <div className="absolute inset-0 z-[1] overflow-hidden pointer-events-none">
@@ -78,30 +67,23 @@ function FloatingParticles() {
   );
 }
 
-/** Cursor-tracked glow. Position/intensity are set as CSS vars by the parent's
- *  mousemove handler (direct DOM write, no React state) so this never re-renders. */
 function Spotlight() {
   return <div className="spotlight absolute inset-0 z-[2] pointer-events-none" />;
 }
 
-/** Subtle magnetic pull toward the cursor. Lives on its own DOM node so it
- *  never fights the anime.js entrance transform applied to a parent/sibling. */
+/** Own DOM node, so the pull never fights the anime.js entrance transform on a parent. */
 function useMagnetic(strength: number) {
   const x = useMotionValue(0);
   const y = useMotionValue(0);
   const springX = useSpring(x, { stiffness: 200, damping: 18, mass: 0.4 });
   const springY = useSpring(y, { stiffness: 200, damping: 18, mass: 0.4 });
-  const reduced = useRef(false);
-
-  useEffect(() => {
-    reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }, []);
+  const reduced = useReducedMotion();
 
   return {
     x: springX,
     y: springY,
     onMouseMove: (e: React.MouseEvent<HTMLElement>) => {
-      if (reduced.current) return;
+      if (reduced) return;
       const rect = e.currentTarget.getBoundingClientRect();
       x.set(((e.clientX - rect.left) / rect.width - 0.5) * strength);
       y.set(((e.clientY - rect.top) / rect.height - 0.5) * strength);
@@ -146,9 +128,7 @@ export default function Login() {
   const [pending, setPending] = useState(false);
   const [buttonReady, setButtonReady] = useState(false);
 
-  const [reducedMotion] = useState(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
+  const reducedMotion = useReducedMotion() ?? false;
 
   const cardRef = useRef<HTMLDivElement>(null);
   const accentBarRef = useRef<HTMLDivElement>(null);
@@ -173,12 +153,6 @@ export default function Login() {
       .catch(() => setError("Could not reach the server"));
   }, []);
 
-  /* ── Entrance timeline ──
-     Everything below starts at opacity:0, so the animation is the only thing
-     that reveals the card. If it never runs -- reduced motion, a throttled
-     background tab, an anime.js failure -- the page would sit blank. The
-     reveal() failsafe makes the motion an enhancement rather than a
-     prerequisite. */
   useEffect(() => {
     if (!cardRef.current) return;
 
@@ -203,7 +177,7 @@ export default function Login() {
       }
     };
 
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (reducedMotion) {
       reveal();
       return;
     }
@@ -230,31 +204,30 @@ export default function Login() {
       .add(dividerRef.current!, { scaleX: [0, 1], opacity: [0, 1], duration: 450 }, "-=200")
       .add(authSectionRef.current!, { translateY: [12, 0], opacity: [0, 1], duration: 500 }, "-=200");
 
-    if (glowRingRef.current) {
-      animate(glowRingRef.current, {
-        scale: [0.88, 1.08],
-        opacity: [0.18, 0.42],
-        duration: 2800,
-        alternate: true,
-        loop: true,
-        ease: "cubicBezier(0.45, 0, 0.55, 1)",
-      });
-    }
+    const glow = glowRingRef.current
+      ? animate(glowRingRef.current, {
+          scale: [0.88, 1.08],
+          opacity: [0.18, 0.42],
+          duration: 2800,
+          alternate: true,
+          loop: true,
+          ease: "cubicBezier(0.45, 0, 0.55, 1)",
+        })
+      : null;
 
-    // Failsafe: if the timeline stalls, pause it (it rewrites opacity every frame) and show the content.
+    // Failsafe: if the timeline stalls, pause it (it rewrites opacity every frame) and reveal the content.
     const failsafe = setTimeout(() => {
-      try {
-        tl.pause();
-      } catch {
-        /* already finished */
-      }
+      tl.pause();
       reveal();
     }, 3000);
 
-    return () => clearTimeout(failsafe);
-  }, []);
+    return () => {
+      clearTimeout(failsafe);
+      tl.cancel();
+      glow?.cancel();
+    };
+  }, [reducedMotion]);
 
-  /* ── Google Identity Services ── */
   useEffect(() => {
     if (!clientId || !googleButtonRef.current) return;
 
@@ -273,7 +246,7 @@ export default function Login() {
           }
         },
       });
-      // "outline" is Google's white button; it lives in a locked iframe, so this param is the only lever.
+      // Google's button sits in a locked iframe: these options are the only styling.
       window.google.accounts.id.renderButton(googleButtonRef.current, {
         theme: "outline",
         size: "large",
@@ -318,7 +291,7 @@ export default function Login() {
   return (
     <div className="relative flex flex-col min-h-screen items-center justify-center bg-[#050b18] selection:bg-accent/30 selection:text-white overflow-hidden p-6">
       <div className="login-bg fixed inset-0 z-0 pointer-events-none" />
-      {/* Owned local asset (public/video); no autoplay under reduced motion. */}
+      {/* Owned local asset; no autoplay under reduced motion. */}
       <video
         ref={videoRef}
         className="fixed inset-0 z-0 w-full h-full object-cover pointer-events-none"

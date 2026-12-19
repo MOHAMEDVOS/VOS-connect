@@ -1,9 +1,4 @@
-"""Create a tenant, an admin user, and optional demo data.
-
-    python scripts/seed.py --tenant "RESVA" --email you@example.com --password ... [--demo]
-
-Safe to re-run: the tenant and user are upserted rather than duplicated.
-"""
+"""Create a tenant and its owner, optionally with demo or sample data. Safe to re-run."""
 import argparse, asyncio, os, random, sys
 from datetime import UTC, datetime, timedelta
 
@@ -11,7 +6,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import asyncpg
 from app.config import get_settings
+from app.models.statuses import INTERESTED, NEW, NOT_INTERESTED
 from app.services.security import hash_password
+from app.services.twilio_client import PROVIDER
 
 
 async def main() -> None:
@@ -57,7 +54,7 @@ async def main() -> None:
 
 
 async def _demo(conn: asyncpg.Connection, tenant_id) -> None:
-    rng = random.Random(42)          # deterministic, so the demo looks the same each run
+    rng = random.Random(42)          # fixed seed: the same demo each run
     now = datetime.now(UTC)
     plan = [
         ("Spring Mailer — Maricopa County", "AZ absentee owners", 4200, 0.031, "+16025550100"),
@@ -87,7 +84,7 @@ async def _demo(conn: asyncpg.Connection, tenant_id) -> None:
             phone = f"+1602{rng.randint(5550200, 5559998)}"
             when = now - timedelta(days=rng.randint(1, 40), hours=rng.randint(0, 23))
             status = rng.choices(
-                ["new", "interested", "not interested"], weights=[45, 37, 18]
+                [NEW, INTERESTED, NOT_INTERESTED], weights=[45, 37, 18]
             )[0]
             lead_id = await conn.fetchval(
                 """
@@ -103,12 +100,12 @@ async def _demo(conn: asyncpg.Connection, tenant_id) -> None:
 
             is_call = rng.random() < 0.62
             await conn.execute(
-                """
+                f"""
                 INSERT INTO contacts (tenant_id, lead_id, campaign_id, tracking_number_id,
                                       kind, direction,
                                       occurred_at, duration_seconds, recording_url,
                                       was_answered, body, provider, provider_event_id)
-                VALUES ($1,$2,$3,$11,$4,'inbound',$5,$6,$7,$8,$9,'twilio',$10)
+                VALUES ($1,$2,$3,$11,$4,'inbound',$5,$6,$7,$8,$9,'{PROVIDER}',$10)
                 """,
                 tenant_id, lead_id, campaign_id,
                 "call" if is_call else "sms", when,
@@ -162,8 +159,6 @@ async def _sample(conn: asyncpg.Connection, tenant_id) -> None:
         tenant_id, campaign_id, called_at, texted_at,
     )
 
-    # A call then a text from the same person -- one lead, two contacts, which is
-    # the distinction worth seeing on screen.
     await conn.execute(
         """
         INSERT INTO contacts (tenant_id, lead_id, campaign_id, tracking_number_id,

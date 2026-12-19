@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../api";
 
-/** Fetch on mount/deps-change; reload() refetches without nulling data first. */
 export function useLoad<T>(fetcher: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -13,7 +12,10 @@ export function useLoad<T>(fetcher: () => Promise<T>, deps: unknown[]) {
     const id = ++callId.current;
     fetcherRef.current()
       .then((d) => {
-        if (id === callId.current) setData(d);
+        if (id === callId.current) {
+          setData(d);
+          setError(null);
+        }
       })
       .catch((e) => {
         if (id === callId.current) setError(errorMessage(e, String(e)));
@@ -27,5 +29,5 @@ export function useLoad<T>(fetcher: () => Promise<T>, deps: unknown[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 
-  return { data, error, reload, setData, setError };
+  return { data, error, reload, setData };
 }

@@ -1,9 +1,4 @@
-"""Apply every migration in migrations/ in filename order.
-
-Each file is recorded in schema_migrations once applied, so re-running on deploy
-is a no-op. Files are applied in one transaction each -- a failure rolls back
-rather than leaving the schema half-built.
-"""
+"""Apply migrations/*.sql in filename order, each once and in its own transaction; re-running is a no-op."""
 import asyncio, os, sys, pathlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -38,12 +33,9 @@ async def main() -> None:
                 await conn.execute(
                     "INSERT INTO schema_migrations (filename) VALUES ($1)", path.name
                 )
-        # The role is created by migration 002 with a dev-only password. Set the
-        # real one here, from the environment, so no secret lives in a .sql file
-        # that gets committed.
+        # migration 002 creates the role with a dev password; set the real one from the environment
         settings = get_settings()
-        # ALTER ROLE takes no bind parameters, so let Postgres itself quote the
-        # identifier and the literal rather than interpolating them by hand.
+        # ALTER ROLE takes no bind parameters; format() quotes them safely
         stmt = await conn.fetchval(
             "SELECT format('ALTER ROLE %I WITH PASSWORD %L', $1::text, $2::text)",
             settings.app_db_user, settings.app_db_password,

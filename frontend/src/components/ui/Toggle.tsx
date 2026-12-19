@@ -5,8 +5,6 @@ interface Props {
   label: string;
 }
 
-/** Small pill switch. A real control in place of a read-only status pill --
- *  used wherever a boolean setting should be flippable right where it's shown. */
 export function Toggle({ checked, onChange, disabled, label }: Props) {
   return (
     <button

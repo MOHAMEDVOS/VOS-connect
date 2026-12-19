@@ -46,13 +46,13 @@ export default function DateRangePicker({
 }: {
   value: Range;
   onChange: (r: Range) => void;
-  /** The line under the picker that explains how campaign numbers are counted. Off on pages that are not about campaigns. */
+  /** Shows the campaign-count explainer; off on pages that are not about campaigns. */
   note?: boolean;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState(() => firstOfMonth(new Date()));
-  // Nothing is sent until the second click, so the numbers never flash an open-ended range.
+  // Applies only on the second click, so no open-ended range is fetched.
   const [draftStart, setDraftStart] = useState<string | null>(null);
 
   const isAll = !value.from && !value.to;

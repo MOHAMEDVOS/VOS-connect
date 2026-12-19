@@ -22,7 +22,7 @@ function Shell() {
   }
   if (!user) return <Login />;
 
-  // Detail routes share their parent's key so drilling in does not replay the transition.
+  // Detail routes reuse the parent's key, so drilling in does not replay the transition.
   const section = "/" + (location.pathname.split("/")[1] || "campaigns");
 
   return (
@@ -32,7 +32,7 @@ function Shell() {
         <Route path="/campaigns/:id" element={<CampaignDetail />} />
         <Route path="/leads/:id" element={<LeadDetail />} />
         <Route path="/leads" element={<Recordings />} />
-        {/* The page was called Call History at /recordings; keep old bookmarks working. */}
+        {/* Old name was Call History; keep the old URL working. */}
         <Route path="/recordings" element={<Navigate to="/leads" replace />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/campaigns" replace />} />

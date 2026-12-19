@@ -1,8 +1,4 @@
-/** Thin wrapper over the FastAPI backend.
- *
- * The API always answers {success, data} or {success, error}, so unwrapping
- * happens here once rather than at every call site.
- */
+/** Thin wrapper over the FastAPI backend: unwraps {success, data} once, here. */
 
 const TOKEN_KEY = "resva_token";
 
@@ -25,18 +21,16 @@ export function setToken(token: string | null) {
 
 let sessionExpiredHandler: (() => void) | null = null;
 
-/** Registers what to do when the server refuses our token; AuthProvider uses it to show the login page. */
+/** Called when the server refuses the token (401); AuthProvider shows the login page. */
 export function onSessionExpired(fn: (() => void) | null) {
   sessionExpiredHandler = fn;
 }
 
-/** Drops the token and signs the user out, for any request the server refused with 401. */
-export function expireSession() {
+function expireSession() {
   setToken(null);
   sessionExpiredHandler?.();
 }
 
-/** The message to show for a failed call, or `fallback` for anything that is not an Error. */
 export const errorMessage = (e: unknown, fallback: string): string => (e instanceof Error ? e.message : fallback);
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -50,30 +44,38 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     },
   });
 
+  // A 401 body may not be JSON, so check the status first.
+  if (res.status === 401) expireSession();
+
   let payload: any = null;
   try {
     payload = await res.json();
   } catch {
+    if (!res.ok) throw new Error(`Request failed (${res.status})`);
     throw new Error("Server returned an unreadable response");
   }
 
   if (!res.ok || payload?.success === false) {
-    // An expired token sends you to login instead of showing an error you cannot act on.
-    if (res.status === 401) expireSession();
     throw new Error(payload?.error ?? `Request failed (${res.status})`);
   }
   return payload.data as T;
 }
 
-/** Drops unset/empty values -- URLSearchParams would stringify `undefined`
- *  itself as the literal "undefined" otherwise. */
+/** Plain links cannot send the auth header, so recordings are fetched with the token. */
+export async function fetchBlob(url: string): Promise<Blob> {
+  const token = getToken();
+  const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (res.status === 401) expireSession();
+  if (!res.ok) throw new Error(`Could not load recording (${res.status})`);
+  return res.blob();
+}
+
 function toQuery(params: Record<string, string | undefined>): string {
   const q = new URLSearchParams(
     Object.entries(params).filter(([, v]) => v) as [string, string][]
   ).toString();
   return q ? `?${q}` : "";
 }
-
 
 export const api = {
   publicConfig: () => request<PublicConfig>("/public/config"),
@@ -98,8 +100,7 @@ export const api = {
     request<Campaign>("/campaigns", { method: "POST", body: JSON.stringify(body) }),
   updateCampaign: (id: string, body: Partial<NewCampaign>) =>
     request<Campaign>(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  leads: (params: { campaign_id?: string; status?: string; q?: string } = {}) =>
-    request<Lead[]>(`/leads${toQuery(params)}`),
+  leads: (params: { campaign_id?: string } = {}) => request<Lead[]>(`/leads${toQuery(params)}`),
   lead: (id: string) => request<LeadDetail>(`/leads/${id}`),
   transcribe: (contactId: string) =>
     request<TranscriptInfo>(`/recordings/${contactId}/transcribe`, { method: "POST" }),
@@ -111,7 +112,7 @@ export const api = {
     request<{ id: string }>(`/leads/${leadId}/notes/${noteId}`, { method: "DELETE" }),
 
   numbers: () => request<TrackingNumber[]>("/numbers"),
-  availableNumbers: (params: { area_code?: string; contains?: string }) =>
+  availableNumbers: (params: { area_code?: string }) =>
     request<AvailableNumber[]>(`/numbers/available${toQuery(params)}`),
   purchaseNumber: (body: PurchaseNumber) =>
     request<TrackingNumber>("/numbers/purchase", {
@@ -132,6 +133,10 @@ export const api = {
   } = {}) => request<Recording[]>(`/recordings${toQuery(params)}`),
 
   integrations: () => request<Integrations>("/integrations"),
+  saveIntegration: (setting: IntegrationSetting, body: object) =>
+    request<Integrations>(`/integrations/${setting}`, { method: "PUT", body: JSON.stringify(body) }),
+  resetIntegration: (setting: IntegrationSetting) =>
+    request<Integrations>(`/integrations/${setting}`, { method: "DELETE" }),
 
   users: () => request<User[]>("/auth/users"),
   inviteUser: (body: { email: string; full_name?: string; role: string }) =>
@@ -148,10 +153,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ ids }),
     }),
-  setLeadStatus: (id: string, status: string, note?: string) =>
+  setLeadStatus: (id: string, status: string) =>
     request<Lead>(`/leads/${id}/status`, {
       method: "PATCH",
-      body: JSON.stringify({ status, note: note || null }),
+      body: JSON.stringify({ status, note: null }),
     }),
   exportLeadsToSheet: (params: { campaign_id?: string; status?: string; q?: string } = {}) =>
     request<SheetExport>(`/leads/export${toQuery(params)}`),
@@ -163,6 +168,9 @@ export const api = {
     }),
   updateLeadStatus: (id: string, description: string) =>
     request<CustomStatus>(`/lead-statuses/${id}`, { method: "PATCH", body: JSON.stringify({ description }) }),
+  builtinStatuses: () => request<BuiltinStatus[]>("/lead-statuses/builtin"),
+  updateBuiltinStatus: (key: string, body: { label: string; color: string; description: string | null }) =>
+    request<{ key: string }>(`/lead-statuses/builtin/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteLeadStatus: (id: string) =>
     request<{ id: string }>(`/lead-statuses/${id}`, { method: "DELETE" }),
 };
@@ -170,45 +178,18 @@ export const api = {
 export type LeadStatus = string;
 
 /** `description` tells the AI when to pick this status. */
-export type CustomStatus = { id: string; name: string; color: string; description: string | null };
+export type CustomStatus = { id: string; name: string; color: string; description: string | null; label?: string };
 
-/** For a status with no colour of its own. */
-export const NEUTRAL_STATUS_COLOR = "#64748b";
+/** A built-in status as this tenant sees it: `key` is fixed, label/color/description are editable. */
+export type BuiltinStatus = { key: string; label: string; color: string; description: string | null };
 
-/** One answer to "what colour is this status": fixed for built-ins, chosen in Settings for custom ones. */
-export const statusColor = (name: string, custom?: CustomStatus[] | null): string | undefined =>
-  BUILTIN_STATUS_COLORS[name] ?? custom?.find((c) => c.name === name)?.color;
-
-/** The built-in statuses can't be edited, so their colours are fixed here -- one
- *  place for the filter chips and the badges. Each is distinct from the others and
- *  from the red "Needs attention" alert. */
-export const BUILTIN_STATUS_COLORS: Record<string, string> = {
-  new: "#2563eb",
-  interested: "#0f9d58",
-  "not interested": "#64748b",
-  "needs follow-up": "#d97706",
-  "needs manual review": "#7c3aed",
-};
-
-/** The built-in statuses, in display order. The server's stats.py counts "interested" in the
- *  KPI rates; the rest, and any custom status, are extra buckets. Mirrors BUILTIN_STATUSES in
- *  backend/app/models/schemas.py. */
-export const BUILTIN_STATUSES = Object.keys(BUILTIN_STATUS_COLORS);
-
-/** "needs follow-up" → "Needs follow-up". */
-export const statusLabel = (name: string): string => name[0].toUpperCase() + name.slice(1);
-
-export const STATUS_COLORS = [
-  "#2563eb", "#0f9d58", "#d97706", "#dc2626",
-  "#7c3aed", "#0891b2", "#db2777", "#64748b",
-] as const;
+export type Role = "owner" | "admin" | "member";
 
 export interface User {
   id: string;
-  tenant_id: string;
   email: string;
   full_name: string | null;
-  role: string;
+  role: Role;
   is_owner?: boolean;
   is_active?: boolean;
   avatar_url?: string | null;
@@ -218,7 +199,7 @@ export interface PublicConfig {
   google_client_id: string;
 }
 
-/** Optional inclusive YYYY-MM-DD bounds; empty means no limit (toQuery drops empties). */
+/** Inclusive YYYY-MM-DD bounds; empty means no limit. */
 export type RangeParams = {
   date_from?: string;
   date_to?: string;
@@ -232,12 +213,9 @@ export interface Busiest {
 }
 
 export interface Summary {
-  campaigns: number;
   mailed: number;
   leads: number;
   interested: number;
-  calls: number;
-  texts: number;
   answered: number;
   missed: number;
   response_rate: number | null;
@@ -256,8 +234,6 @@ export interface CampaignStat {
   mailed_count: number;
   leads: number;
   interested: number;
-  not_interested: number;
-  /** Leads per status name, only statuses that have any. */
   by_status: Record<string, number>;
   calls: number;
   texts: number;
@@ -275,7 +251,6 @@ export interface TrackingNumber {
   phone_e164: string;
   destination_e164: string;
   provider: string;
-  provider_number_id?: string | null;
   is_active: boolean;
   whisper_message: string | null;
   record_calls: boolean;
@@ -308,16 +283,24 @@ export interface SheetExport {
   truncated: boolean;
 }
 
+export type SettingSource = "owner" | "server" | null;
+
 export interface Integrations {
+  assemblyai: { configured: boolean; source: SettingSource; masked: string | null };
   twilio: {
     configured: boolean;
+    source: SettingSource;
     account_sid_masked: string | null;
     signature_verification: boolean;
   };
   public_base_url: string;
+  public_base_url_source: SettingSource;
   webhooks: { twilio_voice: string; twilio_sms: string };
   recording_announcement: string;
+  recording_announcement_source: SettingSource;
 }
+
+export type IntegrationSetting = "assemblyai" | "twilio" | "public-url" | "recording-announcement";
 
 export interface BulkDeleteResult {
   deleted: string[];
@@ -341,7 +324,6 @@ export interface Recording extends TranscriptFields {
   lead_status: LeadStatus;
   campaign_id: string;
   campaign_name: string;
-  tracking_number: string | null;
   audio_url?: string;
 }
 
@@ -351,7 +333,6 @@ export interface Campaign {
   list_name: string | null;
   mailed_at: string | null;
   mailed_count: number;
-  notes: string | null;
   tracking_numbers: TrackingNumber[];
 }
 
@@ -370,11 +351,9 @@ export interface Lead {
   first_contact_at: string;
   last_contact_at: string;
   status: LeadStatus;
-  status_note: string | null;
   contact_count: number;
   call_count: number;
   sms_count: number;
-  needs_attention: boolean;
 }
 
 export type Intent = "interested" | "not_interested" | "wrong_number" | "callback_requested" | "unclear";
@@ -397,7 +376,7 @@ export interface TranscriptInfo {
   words?: TranscriptWord[] | null;
 }
 
-/** The transcript columns list endpoints add to a call. */
+/** Transcript fields that list endpoints add to a call. */
 export interface TranscriptFields {
   transcript_status: TranscriptInfo["status"] | null;
   summary: string | null;
@@ -406,25 +385,19 @@ export interface TranscriptFields {
   caller_name?: string | null;
 }
 
-/** null when the call has never been transcribed. */
-export const transcriptOf = (c: TranscriptFields): TranscriptInfo | null =>
-  c.transcript_status ? { status: c.transcript_status, summary: c.summary, intent: c.intent, error: null } : null;
-
 export interface LeadNote {
   id: string;
   body: string;
   created_at: string;
-  author_id: string | null;
   author: string | null;
 }
 
 export interface Contact extends TranscriptFields {
   id: string;
   kind: "call" | "sms";
-  direction: string;
+  direction: "inbound" | "outbound";
   occurred_at: string;
   duration_seconds: number | null;
-  recording_url: string | null;
   audio_url?: string;
   was_answered: boolean | null;
   body: string | null;

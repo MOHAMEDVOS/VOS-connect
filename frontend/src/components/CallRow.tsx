@@ -1,21 +1,78 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, Download } from "lucide-react";
-import { transcriptOf, type LeadStatus, type Recording, type TranscriptInfo } from "../api";
+import { fetchBlob, type LeadStatus, type Recording, type TranscriptInfo } from "../api";
 import type { Statuses } from "../hooks/useStatuses";
-import RingPlayer from "./RingPlayer";
-import { INTENT_LABEL, useTranscriptState } from "./TranscriptPanel";
-import TranscriptText from "./TranscriptText";
-import { fmtDuration, fmtPhone, fmtWhen } from "./ui";
+import { useTranscriptState, type TranscriptState } from "../hooks/useTranscriptState";
+import { fmtDuration, fmtPhone, fmtWhen } from "../lib/format";
+import { INTENT_LABEL, transcriptOf, transcriptStatusLine } from "../lib/transcript";
+import { Pill } from "./ui/Pill";
+import { SMALL_LABEL } from "./ui/styles";
+import { Th } from "./ui/Table";
 import StatusPicker from "./ui/StatusPicker";
-import { downloadRecording } from "../hooks/useRecording";
-
-/** Number of columns in the Leads table; the detail row spans all of them. */
-export const CALL_COLUMNS = 10;
+import RingPlayer from "./RingPlayer";
+import TranscribeButton from "./TranscribeButton";
+import DetailColumns from "./DetailColumns";
+import TextDetail from "./TextDetail";
+import TranscriptReview from "./TranscriptReview";
+import TranscriptText from "./TranscriptText";
 
 const TD = "px-3 py-2 align-middle text-[13px]";
-const LINK = "text-[12px] font-medium text-t-secondary hover:text-t-primary hover:underline disabled:opacity-50";
-const LABEL = "text-[11px] font-semibold uppercase tracking-[0.08em] text-t-muted";
+
+const COLUMNS: { width: string; head: string | null; srOnly?: boolean }[] = [
+  { width: "w-10", head: null },
+  { width: "w-[140px]", head: "Date & time" },
+  { width: "w-[230px]", head: "Caller" },
+  { width: "w-[150px]", head: "Outcome" },
+  { width: "w-[200px]", head: "Lead status" },
+  { width: "w-[110px]", head: "Recording" },
+  { width: "", head: "AI summary" },
+  { width: "w-[110px]", head: "Transcript" },
+  { width: "w-[160px]", head: "Campaign" },
+  { width: "w-10", head: "Details", srOnly: true },
+];
+
+export function CallTable({
+  allSelected,
+  onToggleAll,
+  children,
+}: {
+  allSelected: boolean;
+  onToggleAll: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <table className="w-full min-w-[1480px] table-fixed border-collapse text-t-primary">
+      <colgroup>
+        {COLUMNS.map((c, i) => (
+          <col key={i} className={c.width || undefined} />
+        ))}
+      </colgroup>
+      <thead>
+        <tr>
+          {COLUMNS.map((c, i) => (
+            <Th key={i} dense>
+              {c.srOnly ? (
+                <span className="sr-only">{c.head}</span>
+              ) : c.head === null ? (
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={onToggleAll}
+                  aria-label="Select all calls"
+                  className="h-4 w-4 cursor-pointer"
+                />
+              ) : (
+                c.head
+              )}
+            </Th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>{children}</tbody>
+    </table>
+  );
+}
 
 function outcome(c: Recording): string {
   if (c.kind === "sms") return "Text";
@@ -23,28 +80,31 @@ function outcome(c: Recording): string {
   return `${result} · ${fmtDuration(c.duration_seconds)}`;
 }
 
-/** One line of the AI summary: intent chip, then the summary cut to fit. The full text is in the detail row. */
-function SummaryCell({ info, processing }: { info: TranscriptInfo | null; processing: boolean }): ReactNode {
+/** One line of the AI summary; the full text is in the detail row. */
+function SummaryCell({ info }: { info: TranscriptInfo | null }): ReactNode {
   if (info?.status === "completed") {
     return (
       <div className="flex min-w-0 items-center gap-2">
-        {info.intent && (
-          <span className="shrink-0 rounded-full bg-[var(--surface-soft)] px-2 py-0.5 text-[11px] font-medium text-t-secondary">
-            {INTENT_LABEL[info.intent]}
-          </span>
-        )}
+        {info.intent && <Pill className="shrink-0">{INTENT_LABEL[info.intent]}</Pill>}
         <span className="min-w-0 truncate text-t-secondary" title={info.summary ?? undefined}>{info.summary}</span>
       </div>
     );
   }
-  if (processing) return <span className="text-t-secondary">Transcribing…</span>;
-  if (info?.status === "failed") return <span className="block truncate text-[var(--semantic-error)]" title={info.error ?? undefined}>{info.error}</span>;
+  const line = transcriptStatusLine(info);
+  if (info?.status === "failed") return <span className="block truncate text-[var(--semantic-error)]" title={line ?? undefined}>{line}</span>;
+  if (line) return <span className="text-t-secondary">{line}</span>;
   return <span className="text-t-secondary">—</span>;
 }
 
-/** "Campaign - (555) 123-4567.mp3", with characters a file name can't hold removed. */
 function recordingName(c: Recording): string {
   return `${c.campaign_name} - ${fmtPhone(c.phone_e164)}.mp3`.replace(/[\\/:*?"<>|]/g, "");
+}
+
+async function downloadRecording(url: string, filename: string): Promise<void> {
+  const href = URL.createObjectURL(await fetchBlob(url));
+  const a = Object.assign(document.createElement("a"), { href, download: filename });
+  a.click();
+  URL.revokeObjectURL(href);
 }
 
 function DownloadButton({ url, filename }: { url: string; filename: string }) {
@@ -86,23 +146,22 @@ interface CallRowProps {
   onStatus: (status: LeadStatus) => void;
 }
 
-/** One call as a single thin table row. Clicking the row selects it, the ring button plays the call,
- *  and the arrow opens the detail below. */
+/** One call as a table row. Clicking anywhere on the row opens or closes the detail below; the checkbox selects it. */
 export default function CallRow({ call, statuses, canTranscribe, selected, onToggle, onStatus }: CallRowProps) {
   const [open, setOpen] = useState(false);
-  const { info, busy, error, processing, start } = useTranscriptState(call.id, transcriptOf(call));
+  const t = useTranscriptState(call.id, transcriptOf(call), canTranscribe, call.audio_url);
+  const { info, processing } = t;
   const stop = (e: MouseEvent) => e.stopPropagation();
   const toggleOpen = (e: MouseEvent) => {
     e.stopPropagation();
     setOpen(!open);
   };
-  const canStart = !!call.audio_url && canTranscribe && (!info || info.status === "failed");
   const caller = call.caller_name || fmtPhone(call.phone_e164);
 
   return (
     <>
       <tr
-        onClick={onToggle}
+        onClick={() => setOpen(!open)}
         className={`cursor-pointer border-b border-b-subtle transition-colors hover:bg-[var(--hover-overlay)] ${
           selected ? "bg-[var(--accent-muted)]" : ""
         }`}
@@ -117,9 +176,9 @@ export default function CallRow({ call, statuses, canTranscribe, selected, onTog
           />
         </td>
         <td className={`${TD} tabular whitespace-nowrap text-t-secondary`}>{fmtWhen(call.occurred_at)}</td>
-        <td className={`${TD} min-w-0`} onClick={stop}>
+        <td className={`${TD} min-w-0`}>
           <div className="flex min-w-0 items-baseline gap-2">
-            <Link to={`/leads/${call.lead_id}`} className="min-w-0 truncate font-semibold hover:underline">
+            <Link to={`/leads/${call.lead_id}`} onClick={stop} className="min-w-0 truncate font-semibold hover:underline">
               {caller}
             </Link>
             {call.caller_name && (
@@ -128,12 +187,14 @@ export default function CallRow({ call, statuses, canTranscribe, selected, onTog
           </div>
         </td>
         <td className={`${TD} whitespace-nowrap tabular text-t-secondary`}>{outcome(call)}</td>
-        <td className={TD} onClick={stop}>
-          <StatusPicker value={call.lead_status} statuses={statuses} onChange={onStatus} className="w-full" />
+        <td className={TD}>
+          <div onClick={stop}>
+            <StatusPicker value={call.lead_status} statuses={statuses} onChange={onStatus} className="w-full" />
+          </div>
         </td>
-        <td className={`${TD} whitespace-nowrap`} onClick={stop}>
+        <td className={`${TD} whitespace-nowrap`}>
           {call.audio_url ? (
-            <div className="flex items-center gap-1.5">
+            <div className="flex w-max items-center gap-1.5" onClick={stop}>
               <RingPlayer url={call.audio_url} />
               <DownloadButton url={call.audio_url} filename={recordingName(call)} />
             </div>
@@ -142,22 +203,18 @@ export default function CallRow({ call, statuses, canTranscribe, selected, onTog
           )}
         </td>
         <td className={`${TD} min-w-0`}>
-          <SummaryCell info={info} processing={processing} />
+          <SummaryCell info={info} />
         </td>
-        <td className={`${TD} whitespace-nowrap`} onClick={stop}>
+        <td className={`${TD} whitespace-nowrap`}>
           {info?.status === "completed" && <span className="text-t-secondary">Ready</span>}
           {processing && <span className="text-t-secondary">Working…</span>}
-          {canStart && (
-            <button type="button" onClick={start} disabled={busy} className={LINK}>
-              {busy ? "Starting…" : info ? "Try again" : "Transcribe"}
-            </button>
-          )}
-          {!info && !canStart && <span className="text-t-secondary">—</span>}
+          <span onClick={stop}><TranscribeButton t={t} /></span>
+          {!info && !t.canStart && <span className="text-t-secondary">—</span>}
         </td>
         <td className={`${TD} min-w-0 truncate text-t-secondary`} title={call.campaign_name}>
           {call.campaign_name}
         </td>
-        <td className={`${TD} w-10`} onClick={stop}>
+        <td className={`${TD} w-10`}>
           <button
             type="button"
             onClick={toggleOpen}
@@ -171,8 +228,11 @@ export default function CallRow({ call, statuses, canTranscribe, selected, onTog
       </tr>
       {open && (
         <tr className="border-b border-b-subtle bg-[var(--hover-overlay)]">
-          <td colSpan={CALL_COLUMNS} className="px-4 py-4">
-            <CallDetail call={call} info={info} processing={processing} error={error} busy={busy} canStart={canStart} onStart={start} />
+          <td colSpan={COLUMNS.length} className="py-4">
+            {/* the table scrolls sideways; pin the detail to the visible width so its right edge is the screen's */}
+            <div className="sticky left-0 box-border w-[100cqw] px-4">
+              <CallDetail call={call} t={t} />
+            </div>
           </td>
         </tr>
       )}
@@ -180,46 +240,22 @@ export default function CallRow({ call, statuses, canTranscribe, selected, onTog
   );
 }
 
-/** What does not fit on the row: the full summary beside the transcript, which follows the row's player. */
-function CallDetail({
-  call,
-  info,
-  processing,
-  error,
-  busy,
-  canStart,
-  onStart,
-}: {
-  call: Recording;
-  info: TranscriptInfo | null;
-  processing: boolean;
-  error: string | null;
-  busy: boolean;
-  canStart: boolean;
-  onStart: () => void;
-}) {
+/** The transcript here follows the row's player. */
+function CallDetail({ call, t }: { call: Recording; t: TranscriptState }) {
+  if (call.kind === "sms") return <TextDetail call={call} />;
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
-        <div className="flex flex-col gap-2">
-          <span className={LABEL}>Summary</span>
-          {info?.status === "completed" && info.summary && (
-            <p className="text-[13px] leading-relaxed text-t-secondary">{info.summary}</p>
-          )}
-          {processing && <p className="text-[13px] text-t-secondary">Transcribing… 1–2 min</p>}
-          {info?.status === "failed" && <p className="text-[13px] text-[var(--semantic-error)]">{info.error}</p>}
-          {error && <p className="text-[13px] text-[var(--semantic-error)]">{error}</p>}
-          {!info && !processing && <p className="text-[13px] text-t-secondary">No transcript yet.</p>}
-          {canStart && (
-            <button type="button" onClick={onStart} disabled={busy} className={`${LINK} self-start`}>
-              {busy ? "Starting…" : info ? "Try again" : "Transcribe"}
-            </button>
-          )}
-        </div>
-        <div className="min-w-0">
-          {info?.status === "completed" && call.audio_url && (
-            <TranscriptText contactId={call.id} audioUrl={call.audio_url} maxHeight="max-h-[200px]" />
-          )}
-        </div>
-    </div>
+    <DetailColumns
+      summary={
+        <>
+          <span className={SMALL_LABEL}>Summary</span>
+          <TranscriptReview t={t} empty="No transcript yet." />
+        </>
+      }
+      aside={
+        t.info?.status === "completed" && call.audio_url ? (
+          <TranscriptText contactId={call.id} audioUrl={call.audio_url} maxHeight="max-h-[200px]" />
+        ) : null
+      }
+    />
   );
 }

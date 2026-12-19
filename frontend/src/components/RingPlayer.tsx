@@ -1,12 +1,12 @@
 import { Pause, Play } from "lucide-react";
-import { fmtTime, useRecording } from "../hooks/useRecording";
+import { useRecording } from "../hooks/useRecording";
+import { fmtTime } from "../lib/format";
 import { Spinner } from "./ui/Spinner";
 
 const R = 13;
 const CIRCUMFERENCE = 2 * Math.PI * R;
 
-/** Small play button for a table row: progress runs around the button as the call plays.
- *  The transcript in the open row follows this player. */
+/** Table-row play button; progress runs around it. The open row's transcript follows it. */
 export default function RingPlayer({ url }: { url: string }) {
   const { src, loading, error, load, playing, current, duration, togglePlay, audioProps } = useRecording(url);
   const progress = duration ? Math.min(1, current / duration) : 0;

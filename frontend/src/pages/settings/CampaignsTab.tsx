@@ -1,24 +1,43 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { api, errorMessage, type CampaignStat } from "../../api";
+import { api, errorMessage, type CampaignStat, type NewCampaign } from "../../api";
 import { useBulkDelete } from "../../hooks/useBulkDelete";
 import { useConfirm } from "../../hooks/useConfirm";
 import { useLoad } from "../../hooks/useLoad";
 import { useSelection } from "../../hooks/useSelection";
 import { BulkActionBar } from "../../components/ui/BulkActionBar";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
-import { Card, Empty, ErrorNote, Spinner, Td, Th } from "../../components/ui";
+import { Card } from "../../components/ui/Card";
+import { Empty } from "../../components/ui/Empty";
+import { ErrorNote } from "../../components/ui/Notes";
+import { Spinner } from "../../components/ui/Spinner";
+import { Td, Th } from "../../components/ui/Table";
 import DatePicker from "../../components/ui/DatePicker";
-import { INPUT, ADMIN_ONLY, BTN } from "./shared";
+import { ADMIN_ONLY } from "./shared";
+import { BTN, INPUT } from "../../components/ui/styles";
+
+const HEADERS = ["Campaign", "List", "Mailed", "Volume", "Leads", ""];
+
+type Draft = { name: string; list_name: string; mailed_at: string; mailed_count: string };
+const EMPTY_DRAFT: Draft = { name: "", list_name: "", mailed_at: "", mailed_count: "" };
+
+/** Form strings to the API body: blanks become null, the count becomes a number. */
+const toBody = (d: Draft): NewCampaign => ({
+  name: d.name.trim(),
+  list_name: d.list_name.trim() || null,
+  mailed_at: d.mailed_at || null,
+  mailed_count: Number(d.mailed_count) || 0,
+});
 
 export default function CampaignsTab({ canEdit }: { canEdit: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ name: "", list_name: "", mailed_at: "", mailed_count: "" });
+  const [form, setForm] = useState<Draft>(EMPTY_DRAFT);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState({ name: "", list_name: "", mailed_at: "", mailed_count: "" });
+  const [editDraft, setEditDraft] = useState<Draft>(EMPTY_DRAFT);
   const [saving, setSaving] = useState(false);
 
   const { data: rows, error: loadError, reload: load } = useLoad(() => api.campaignStats(), []);
+  const message = loadError || error;
 
   const ids = useMemo(() => (rows ?? []).map((c) => c.id), [rows]);
   const { selected, toggle, toggleAll, clear, allSelected } = useSelection(ids);
@@ -61,12 +80,7 @@ export default function CampaignsTab({ canEdit }: { canEdit: boolean }) {
     setSaving(true);
     setError(null);
     try {
-      await api.updateCampaign(editingId, {
-        name: editDraft.name.trim(),
-        list_name: editDraft.list_name.trim() || null,
-        mailed_at: editDraft.mailed_at || null,
-        mailed_count: Number(editDraft.mailed_count) || 0,
-      });
+      await api.updateCampaign(editingId, toBody(editDraft));
       setEditingId(null);
       load();
     } catch (err) {
@@ -81,13 +95,8 @@ export default function CampaignsTab({ canEdit }: { canEdit: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      await api.createCampaign({
-        name: form.name.trim(),
-        list_name: form.list_name.trim() || null,
-        mailed_at: form.mailed_at || null,
-        mailed_count: Number(form.mailed_count) || 0,
-      });
-      setForm({ name: "", list_name: "", mailed_at: "", mailed_count: "" });
+      await api.createCampaign(toBody(form));
+      setForm(EMPTY_DRAFT);
       load();
     } catch (err) {
       setError(errorMessage(err, "Could not create campaign"));
@@ -98,7 +107,7 @@ export default function CampaignsTab({ canEdit }: { canEdit: boolean }) {
 
   return (
     <>
-      {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
+      {message && <div className="mb-4"><ErrorNote message={message} /></div>}
 
       {!canEdit && <p className="mb-4 text-sm text-t-muted">{ADMIN_ONLY}</p>}
       {canEdit && <Card className="p-5">
@@ -182,19 +191,16 @@ export default function CampaignsTab({ canEdit }: { canEdit: boolean }) {
           <table className="w-full border-collapse">
             <thead>
               <tr>
-                <Th>Campaign</Th>
-                <Th>List</Th>
-                <Th>Mailed</Th>
-                <Th>Volume</Th>
-                <Th>Leads</Th>
-                <Th></Th>
+                {HEADERS.map((h, i) => (
+                  <Th key={i}>{h}</Th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {rows.map((c) =>
                 editingId === c.id ? (
                   <tr key={c.id} className="bg-[var(--accent-muted)]">
-                    <Td colSpan={5}>
+                    <Td colSpan={HEADERS.length}>
                       <form
                         onSubmit={saveEdit}
                         className="flex flex-wrap items-end gap-2.5 py-1"

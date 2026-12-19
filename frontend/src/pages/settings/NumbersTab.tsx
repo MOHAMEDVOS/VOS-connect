@@ -4,9 +4,16 @@ import { useConfirm } from "../../hooks/useConfirm";
 import { useLoad } from "../../hooks/useLoad";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Toggle } from "../../components/ui/Toggle";
-import { Card, Empty, ErrorNote, Spinner, Td, Th, fmtPhone } from "../../components/ui";
+import { Card } from "../../components/ui/Card";
+import { Empty } from "../../components/ui/Empty";
+import { ErrorNote } from "../../components/ui/Notes";
+import { Spinner } from "../../components/ui/Spinner";
+import { Td, Th } from "../../components/ui/Table";
+import { fmtPhone } from "../../lib/format";
 import AddNumberWizard from "../../components/AddNumberWizard";
-import { INPUT, ADMIN_ONLY, BTN, Pill } from "./shared";
+import { ADMIN_ONLY } from "./shared";
+import { BTN, INPUT } from "../../components/ui/styles";
+import { Pill } from "../../components/ui/Pill";
 
 export default function NumbersTab({ canEdit }: { canEdit: boolean }) {
   const [mutationError, setMutationError] = useState<string | null>(null);

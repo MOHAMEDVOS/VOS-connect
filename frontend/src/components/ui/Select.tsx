@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { FloatingPanel } from "./FloatingPanel";
+import { FIELD_TRIGGER } from "./styles";
 
 export type SelectOption = {
   value: string;
   label: string;
-  /** Small coloured dot before the label (lead statuses use it). */
   color?: string;
 };
 
-/** Dropdown that replaces the browser's <select>: same look in both themes,
- *  coloured options, search once the list gets long, and keyboard control
- *  (arrows, Enter, Escape). The list opens in a pop-up that tables and modals cannot crop. */
+const SEARCH_THRESHOLD = 8;
+
+/** Dropdown replacing the native select: coloured options, search past 8 options, keyboard control. */
 export default function Select({
-  value, onChange, options, placeholder = "Select…", disabled, ariaLabel, className = "", style, searchable,
+  value, onChange, options, placeholder = "Select…", disabled, ariaLabel, className = "", style,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -21,12 +21,8 @@ export default function Select({
   placeholder?: string;
   disabled?: boolean;
   ariaLabel?: string;
-  /** Sizing, e.g. "w-44". Default is the full width of the parent. */
   className?: string;
-  /** Applied to the closed button only (the status colour). */
   style?: CSSProperties;
-  /** Defaults to on when there are more than 8 options. */
-  searchable?: boolean;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -34,7 +30,7 @@ export default function Select({
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
 
-  const showSearch = searchable ?? options.length > 8;
+  const showSearch = options.length > SEARCH_THRESHOLD;
   const needle = q.trim().toLowerCase();
   const shown = needle ? options.filter((o) => o.label.toLowerCase().includes(needle)) : options;
   const selected = options.find((o) => o.value === value);
@@ -92,7 +88,7 @@ export default function Select({
         onClick={() => (open ? setOpen(false) : openPanel())}
         onKeyDown={onTriggerKey}
         style={style}
-        className="flex w-full items-center justify-between gap-2 rounded-lg border border-b-strong bg-surface-soft px-3 py-2 text-left text-sm text-t-primary outline-none transition-colors hover:bg-surface-strong focus-visible:shadow-[0_0_0_2px_var(--b-focus)] disabled:cursor-not-allowed disabled:opacity-50"
+        className={`${FIELD_TRIGGER} disabled:cursor-not-allowed disabled:opacity-50`}
       >
         <span className={`flex min-w-0 items-center gap-2 ${selected ? "" : "text-t-muted"}`}>
           {selected?.color && <Dot color={selected.color} />}

@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { errorMessage, type SheetExport } from "../api";
 
-/** Runs a Google Sheets export, opens the sheet it made, and keeps its link for a success note. */
 export function useSheetExport(exportSheet: () => Promise<SheetExport>, setError: (message: string) => void) {
   const [exporting, setExporting] = useState(false);
   const [done, setDone] = useState<SheetExport | null>(null);
@@ -20,6 +19,7 @@ export function useSheetExport(exportSheet: () => Promise<SheetExport>, setError
     }
   }
 
+  // Row cap: EXPORT_ROW_LIMIT in backend/app/services/google_sheets.py.
   const message = done?.truncated
     ? "Sheet exported with the first 5,000 rows only. Narrow the filters to export the rest."
     : "Sheet has been exported.";

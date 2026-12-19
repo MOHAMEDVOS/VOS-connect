@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api, errorMessage } from "../../api";
 import { useLoad } from "../../hooks/useLoad";
-import { Card, ErrorNote } from "../../components/ui";
+import { Card } from "../../components/ui/Card";
+import { ErrorNote } from "../../components/ui/Notes";
 import Select from "../../components/ui/Select";
 import { ADMIN_ONLY } from "./shared";
 
@@ -9,7 +10,8 @@ export default function GeneralTab({ canEdit }: { canEdit: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const { data, error: loadError, setData } = useLoad(() => api.settings(), []);
-  // Every current browser has supportedValuesOf; the server re-checks the name.
+  const message = loadError || error;
+  // The server re-validates the zone name.
   const zones: string[] = (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf("timeZone");
 
   async function change(timezone: string) {
@@ -25,7 +27,7 @@ export default function GeneralTab({ canEdit }: { canEdit: boolean }) {
 
   return (
     <>
-      {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
+      {message && <div className="mb-4"><ErrorNote message={message} /></div>}
       <Card className="max-w-xl p-5">
         <h2 className="text-[15px] font-semibold text-t-primary">Time zone</h2>
         <p className="mt-1 text-[13px] text-t-secondary">

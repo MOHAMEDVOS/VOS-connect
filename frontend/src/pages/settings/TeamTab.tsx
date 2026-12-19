@@ -4,9 +4,13 @@ import { useAuth } from "../../auth";
 import { useConfirm } from "../../hooks/useConfirm";
 import { useLoad } from "../../hooks/useLoad";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
-import { Card, Empty, ErrorNote, Spinner, Td, Th } from "../../components/ui";
+import { Card } from "../../components/ui/Card";
+import { Empty } from "../../components/ui/Empty";
+import { ErrorNote } from "../../components/ui/Notes";
+import { Spinner } from "../../components/ui/Spinner";
+import { Td, Th } from "../../components/ui/Table";
 import Select from "../../components/ui/Select";
-import { INPUT, BTN } from "./shared";
+import { BTN, INPUT } from "../../components/ui/styles";
 
 export default function TeamTab() {
   const { user: me } = useAuth();
@@ -16,6 +20,7 @@ export default function TeamTab() {
   const { confirm, dialogProps } = useConfirm();
 
   const { data: rows, error: loadError, reload: load } = useLoad(() => api.users(), []);
+  const message = loadError || error;
 
   async function invite(e: FormEvent) {
     e.preventDefault();
@@ -48,7 +53,7 @@ export default function TeamTab() {
 
   return (
     <>
-      {(loadError || error) && <div className="mb-4"><ErrorNote message={loadError || error!} /></div>}
+      {message && <div className="mb-4"><ErrorNote message={message} /></div>}
 
       <Card className="p-5">
         <h2 className="text-[15px] font-semibold text-t-primary">
@@ -100,7 +105,7 @@ export default function TeamTab() {
 
       <Card className="mt-4 overflow-hidden">
         {(() => {
-          // Your own row is left out: this list is for managing other people.
+          // Own row hidden: this list is for managing other people.
           const others = rows?.filter((u) => u.id !== me?.id) ?? null;
 
           if (!others) return <Spinner />;

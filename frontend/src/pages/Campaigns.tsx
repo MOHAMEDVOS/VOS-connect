@@ -1,30 +1,44 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api, BUILTIN_STATUSES, NEUTRAL_STATUS_COLOR, statusColor, statusLabel, type CampaignStat, type CustomStatus } from "../api";
+import { api, type CampaignStat, type CustomStatus } from "../api";
 import { useLoad } from "../hooks/useLoad";
 import { useStatuses } from "../hooks/useStatuses";
+import { BUILTIN_STATUSES, INTERESTED, NOT_INTERESTED, statusColor, statusLabel } from "../lib/statusStyle";
 import BusiestTimes from "../components/BusiestTimes";
 import Select from "../components/ui/Select";
 import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
-import {
-  Card, Empty, ErrorNote, Rate, Spinner, StatTile, STAGE, Td, Th, answeredSub, fmtDuration, fmtPct,
-} from "../components/ui";
+import { Card } from "../components/ui/Card";
+import { Empty } from "../components/ui/Empty";
+import { ErrorNote } from "../components/ui/Notes";
+import { Spinner } from "../components/ui/Spinner";
+import { StatTile } from "../components/ui/StatTile";
+import { STAGE } from "../lib/funnel";
+import { Td, Th } from "../components/ui/Table";
+import { answeredSub, fmtDuration, fmtPct } from "../lib/format";
+import { PAGE_TITLE } from "../components/ui/styles";
 
-/** Mailed is excluded from the chart -- at 10-100x the other values it would
- *  flatten them on a shared scale. After "Contacted" there is one bar per status that has
- *  leads (so the bars add up), in the same colour as that status's badge. Interested and
- *  Not interested always show, even at zero. */
+function Rate({ value }: { value: number | null }) {
+  if (value == null)
+    return (
+      <span className="text-t-muted" title="No mail volume recorded for this campaign">
+        —
+      </span>
+    );
+  return <span className="tabular font-semibold">{fmtPct(value)}</span>;
+}
+
+/** Mailed is left out: it would flatten the other bars. Interested and Not interested always show, even at zero. */
 function chartBars(stat: CampaignStat, custom: CustomStatus[]) {
   const order = [...BUILTIN_STATUSES, ...custom.map((c) => c.name), ...Object.keys(stat.by_status)];
   const names = [...new Set(order)].filter(
-    (n) => (stat.by_status[n] ?? 0) > 0 || n === "interested" || n === "not interested"
+    (n) => (stat.by_status[n] ?? 0) > 0 || n === INTERESTED || n === NOT_INTERESTED
   );
   return [
     { label: "Contacted", value: stat.leads, color: "var(--chart-primary)" },
     ...names.map((n) => ({
-      label: statusLabel(n),
+      label: statusLabel(n, custom),
       value: stat.by_status[n] ?? 0,
-      color: statusColor(n, custom) ?? NEUTRAL_STATUS_COLOR,
+      color: statusColor(n, custom),
     })),
   ];
 }
@@ -87,13 +101,13 @@ export default function Campaigns() {
   const [summary, rows, busiest] = data ?? [null, null, null];
   const { custom: customStatuses } = useStatuses();
 
-  const activeId = selectedId || rows?.[0]?.id || "";
-  const selected = rows?.find((c) => c.id === activeId) ?? rows?.[0];
+  const activeId = rows?.some((c) => c.id === selectedId) ? selectedId : rows?.[0]?.id ?? "";
+  const selected = rows?.find((c) => c.id === activeId);
 
   return (
     <div className="flex flex-col gap-8">
       <header>
-        <h1 className="text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">Campaigns</h1>
+        <h1 className={PAGE_TITLE}>Campaigns</h1>
         <p className="text-[14px] text-t-muted font-medium tracking-tight">
           How many homeowners responded to each mailing, and what came of them.
         </p>

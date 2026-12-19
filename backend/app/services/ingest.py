@@ -1,9 +1,4 @@
-"""Turning a carrier webhook into a tracked lead, via `record_contact`.
-
-Idempotent on (provider, provider_event_id), since one call produces several
-callbacks. The lead is written before the caller is forwarded, so a busy line
-or hangup still counts as captured interest.
-"""
+"""Turns a carrier webhook into a lead and contact. Idempotent on (provider, provider_event_id); the lead is written before the call is forwarded."""
 
 import logging
 from dataclasses import dataclass
@@ -18,7 +13,7 @@ log = logging.getLogger(__name__)
 
 
 class UnknownTrackingNumber(Exception):
-    """The dialled number is not one of ours, or has been deactivated."""
+    """Not one of our numbers, deactivated, or with no campaign attached."""
 
 
 @dataclass(frozen=True)
@@ -27,7 +22,6 @@ class TrackingTarget:
     tenant_id: UUID
     campaign_id: UUID | None
     destination_e164: str
-    provider: str
     whisper_message: str | None = None
     record_calls: bool = True
     forward_sms: bool = True
@@ -45,7 +39,6 @@ async def resolve_target(tracking_e164: str) -> TrackingTarget:
         tenant_id=row["tenant_id"],
         campaign_id=row["campaign_id"],
         destination_e164=row["destination_e164"],
-        provider=row["provider"],
         whisper_message=row["whisper_message"],
         record_calls=row["record_calls"],
         forward_sms=row["forward_sms"],
@@ -57,19 +50,15 @@ async def record_contact(
     target: TrackingTarget,
     homeowner_e164: str,
     kind: str,
-    direction: str,
     occurred_at: datetime,
     provider_event_id: str,
     provider: str,
     body: str | None = None,
     duration_seconds: int | None = None,
-    recording_url: str | None = None,
     was_answered: bool | None = None,
 ) -> None:
-    """Upsert the lead and the individual call/text."""
     if target.campaign_id is None:
-        # A number with no campaign can still forward, but it cannot be
-        # attributed -- that is a setup mistake worth surfacing loudly.
+        # unattributable: callers treat it as an unknown number
         raise UnknownTrackingNumber(
             f"tracking number {target.tracking_number_id} has no campaign attached"
         )
@@ -84,23 +73,21 @@ async def record_contact(
             INSERT INTO contacts (
                 tenant_id, lead_id, campaign_id, tracking_number_id,
                 kind, direction, occurred_at,
-                duration_seconds, recording_url, was_answered, body,
+                duration_seconds, was_answered, body,
                 provider, provider_event_id
             )
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+            VALUES ($1,$2,$3,$4,$5,'inbound',$6,$7,$8,$9,$10,$11)
             ON CONFLICT (provider, provider_event_id) DO UPDATE SET
                 -- Later callbacks fill in detail; never null out what we have.
                 duration_seconds = COALESCE(EXCLUDED.duration_seconds,
                                             contacts.duration_seconds),
-                recording_url    = COALESCE(EXCLUDED.recording_url,
-                                            contacts.recording_url),
                 was_answered     = COALESCE(EXCLUDED.was_answered,
                                             contacts.was_answered),
                 body             = COALESCE(EXCLUDED.body, contacts.body)
             """,
             target.tenant_id, lead_id, target.campaign_id, target.tracking_number_id,
-            kind, direction, occurred_at,
-            duration_seconds, recording_url, was_answered, body,
+            kind, occurred_at,
+            duration_seconds, was_answered, body,
             provider, provider_event_id,
         )
 
@@ -112,11 +99,7 @@ async def _upsert_lead(
     phone_e164: str,
     occurred_at: datetime,
 ) -> UUID:
-    """One row per homeowner per campaign.
-
-    first_contact_at is pinned to the earliest event seen, so an out-of-order
-    webhook cannot make a lead look newer than it is.
-    """
+    """One lead per homeowner per campaign; an out-of-order webhook must not move first_contact_at later."""
     return await conn.fetchval(
         """
         INSERT INTO leads (tenant_id, campaign_id, phone_e164,
@@ -138,8 +121,7 @@ async def attach_recording(
     recording_url: str,
     duration_seconds: int | None = None,
 ) -> tuple[UUID, UUID] | None:
-    """Attach a recording to a call on record, by provider event id -- recording
-    callbacks carry no To/From to resolve a tenant from. Returns (contact_id, tenant_id)."""
+    """Attach a recording to a call by provider event id. Returns (contact_id, tenant_id), or None."""
     async with unscoped_tx() as conn:
         row = await conn.fetchrow(
             "SELECT contact_id, tenant_id FROM attach_call_recording($1, $2, $3, $4)",
@@ -153,7 +135,6 @@ async def attach_recording(
 
 
 async def whisper_for_number(number_id: str) -> str | None:
-    """The message to play to the client when they answer this number."""
     try:
         parsed = UUID(number_id)
     except (ValueError, AttributeError):

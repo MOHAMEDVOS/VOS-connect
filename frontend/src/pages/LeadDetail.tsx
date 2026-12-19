@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { type LeadStatus, api, errorMessage, statusColor, statusLabel, transcriptOf } from "../api";
+import { type LeadStatus, api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { useLoad } from "../hooks/useLoad";
 import { useStatuses } from "../hooks/useStatuses";
@@ -9,13 +9,18 @@ import TranscriptPanel from "../components/TranscriptPanel";
 import { useConfirm } from "../hooks/useConfirm";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import ColorChip from "../components/ui/ColorChip";
-import {
-  Card, ErrorNote, Spinner, StatusBadge, fmtDuration, fmtPhone, fmtWhen,
-} from "../components/ui";
+import { Card } from "../components/ui/Card";
+import { ErrorNote } from "../components/ui/Notes";
+import { Spinner } from "../components/ui/Spinner";
+import { StatusBadge } from "../components/ui/StatusBadge";
+import { fmtDuration, fmtPhone, fmtWhen } from "../lib/format";
+import { statusColor, statusLabel } from "../lib/statusStyle";
+import { transcriptOf } from "../lib/transcript";
+import { BTN, INPUT, SECTION_TITLE } from "../components/ui/styles";
 
 export default function LeadDetail() {
   const { id } = useParams<{ id: string }>();
-  const { user } = useAuth();
+  const { canEdit } = useAuth();
   const [saving, setSaving] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
 
@@ -57,7 +62,7 @@ export default function LeadDetail() {
     setMutationError(null);
     try {
       await api.setLeadStatus(id, status);
-      setData(await api.lead(id)); // so the audit trail stays in step
+      setData(await api.lead(id));
     } catch (e) {
       setMutationError(errorMessage(e, "Could not update status"));
     } finally {
@@ -87,7 +92,7 @@ export default function LeadDetail() {
       {mutationError && <div className="mt-4"><ErrorNote message={mutationError} /></div>}
 
       <Card className="mt-6 p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+        <h2 className={SECTION_TITLE}>
           Outcome
         </h2>
         <p className="text-[14px] text-t-muted font-medium tracking-tight">
@@ -102,7 +107,7 @@ export default function LeadDetail() {
               color={statusColor(s, statuses.custom)}
               active={lead.status === s}
             >
-              {statusLabel(s)}
+              {statusLabel(s, statuses.custom)}
             </ColorChip>
           ))}
         </div>
@@ -110,7 +115,7 @@ export default function LeadDetail() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card className="p-5 lg:col-span-2">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+          <h2 className={SECTION_TITLE}>
             Conversation
           </h2>
           <ul className="mt-4 flex flex-col gap-3">
@@ -137,12 +142,12 @@ export default function LeadDetail() {
                   <p className="mt-2 whitespace-pre-wrap text-sm text-t-secondary">{c.body}</p>
                 )}
                 {c.audio_url && (
-                  <div className="mt-3">
-                    <AudioPlayer url={c.audio_url} />
-                  </div>
-                )}
-                {c.audio_url && (
-                  <TranscriptPanel contactId={c.id} initial={transcriptOf(c)} canTranscribe={user?.role !== "member"} audioUrl={c.audio_url} />
+                  <>
+                    <div className="mt-3">
+                      <AudioPlayer url={c.audio_url} />
+                    </div>
+                    <TranscriptPanel contactId={c.id} initial={transcriptOf(c)} canTranscribe={canEdit} audioUrl={c.audio_url} />
+                  </>
                 )}
               </li>
             ))}
@@ -151,7 +156,7 @@ export default function LeadDetail() {
 
         <div className="flex flex-col gap-6">
         <Card className="p-5">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">Notes</h2>
+          <h2 className={SECTION_TITLE}>Notes</h2>
           <form onSubmit={addNote} className="mt-3 flex flex-col gap-2">
             <textarea
               value={noteText}
@@ -160,12 +165,12 @@ export default function LeadDetail() {
               rows={3}
               placeholder="Add a note for your team"
               aria-label="New note"
-              className="w-full resize-y rounded-lg border border-b-subtle bg-surface-card px-3 py-2 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]"
+              className={`${INPUT} w-full resize-y bg-surface-card`}
             />
             <button
               type="submit"
               disabled={saving || !noteText.trim()}
-              className="self-end rounded-md bg-accent px-4 py-1.5 text-[13px] font-medium text-[var(--t-on-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+              className={`${BTN} self-end`}
             >
               Add note
             </button>
@@ -187,7 +192,7 @@ export default function LeadDetail() {
         </Card>
 
         <Card className="p-5">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-t-muted">
+          <h2 className={SECTION_TITLE}>
             Status history
           </h2>
           <ul className="mt-4 flex flex-col gap-3 text-sm">

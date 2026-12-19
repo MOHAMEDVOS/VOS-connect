@@ -1,7 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-/** Persisted under the same `vos-ui` key and shape index.html's pre-paint
- *  script reads -- keep both in sync or the no-flash boot breaks. */
+/** Same `vos-ui` key and shape as index.html's pre-paint script; keep both in sync. */
 
 export type Theme = "light" | "dark";
 
@@ -56,7 +55,7 @@ function setTheme(theme: Theme) {
   emit();
 }
 
-export function setSidebarCollapsed(collapsed: boolean) {
+function setSidebarCollapsed(collapsed: boolean) {
   state = { ...state, sidebarCollapsed: collapsed };
   write(state);
   emit();
@@ -66,27 +65,15 @@ function getSnapshot() {
   return state;
 }
 
-/** Server/initial snapshot must be referentially stable or React loops. */
-const SERVER_SNAPSHOT: Persisted = { theme: "light", sidebarCollapsed: false };
-
 export function useUi() {
-  const snap = useSyncExternalStore(subscribe, getSnapshot, () => SERVER_SNAPSHOT);
+  const snap = useSyncExternalStore(subscribe, getSnapshot);
   const toggleTheme = useCallback(() => {
     setTheme(getSnapshot().theme === "dark" ? "light" : "dark");
   }, []);
   return {
     theme: snap.theme,
     sidebarCollapsed: snap.sidebarCollapsed,
-    setTheme,
     toggleTheme,
     setSidebarCollapsed,
   };
-}
-
-/** Re-assert the persisted theme once at boot, in case the DOM and storage
- *  ever diverge (e.g. storage written by another tab). */
-export function syncThemeOnBoot() {
-  state = read();
-  applyTheme(state.theme);
-  emit();
 }

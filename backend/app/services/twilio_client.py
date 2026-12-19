@@ -8,6 +8,7 @@ from app.services.webhook_urls import SMS, VOICE, webhook_url
 
 log = logging.getLogger(__name__)
 _API = "https://api.twilio.com/2010-04-01"
+PROVIDER = "twilio"   # provider tag on numbers, calls and texts
 
 
 async def fetch_recording(recording_url: str) -> httpx.Response:
@@ -26,14 +27,12 @@ def is_configured() -> bool:
     return bool(s.twilio_account_sid and s.twilio_auth_token)
 
 
-async def send_sms(*, from_e164: str, to_e164: str, body: str) -> str | None:
-    """Send via Twilio, returning the SID or None. Logs failures rather than
-    raising -- the lead is already recorded, and an error here would make
-    Twilio retry the whole webhook and re-relay the message."""
+async def send_sms(*, from_e164: str, to_e164: str, body: str) -> None:
+    """Logs failures instead of raising: a raise would make Twilio retry the webhook and resend the text."""
     settings = get_settings()
     if not is_configured():
         log.warning("twilio credentials not configured; skipping relay to %s", to_e164)
-        return None
+        return
 
     url = f"{_API}/Accounts/{settings.twilio_account_sid}/Messages.json"
     try:
@@ -45,11 +44,8 @@ async def send_sms(*, from_e164: str, to_e164: str, body: str) -> str | None:
             )
         if resp.status_code >= 300:
             log.error("twilio relay failed %s: %s", resp.status_code, resp.text[:300])
-            return None
-        return resp.json().get("sid")
     except httpx.HTTPError as exc:
         log.error("twilio relay error to %s: %s", to_e164, exc)
-        return None
 
 
 class TwilioNotConfigured(Exception):
@@ -72,18 +68,14 @@ def _creds() -> tuple[str, str]:
 
 
 async def search_available_numbers(
-    *, area_code: str | None = None, contains: str | None = None, limit: int = 20
+    *, area_code: str | None = None, contains: str | None = None
 ) -> list[dict]:
-    """Local US numbers that can do both voice and SMS.
-
-    Filtering on both capabilities up front avoids the trap of buying a
-    voice-only number and discovering it silently drops texts.
-    """
+    """Local US numbers with both voice and SMS, so no voice-only number gets bought."""
     sid, token = _creds()
     params: dict[str, str | int] = {
         "VoiceEnabled": "true",
         "SmsEnabled": "true",
-        "PageSize": min(limit, 50),
+        "PageSize": 20,
     }
     if area_code:
         params["AreaCode"] = area_code
@@ -110,13 +102,7 @@ async def search_available_numbers(
 
 
 async def buy_number(*, phone_e164: str, label: str) -> tuple[str, bool]:
-    """Attach a number to this app and point its webhooks here in one call.
-
-    A number can already be ours (trial freebie, bought outside this app) --
-    Twilio rejects buying one you own, so this updates its webhooks in place
-    instead. Returns (provider_number_id, already_owned): the caller needs to
-    know which, so a failed DB insert only releases numbers it just bought.
-    """
+    """Attach a number and point its webhooks here. Returns (provider_number_id, already_owned); only a number not already owned may be released after a failed insert."""
     sid, token = _creds()
     webhook_fields = {
         "FriendlyName": label[:64],

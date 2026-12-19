@@ -1,16 +1,16 @@
 import { useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Pause, Play, Volume2, VolumeX } from "lucide-react";
-import { fmtTime, useRecording } from "../hooks/useRecording";
+import { useRecording } from "../hooks/useRecording";
+import { fmtTime } from "../lib/format";
 import { Spinner } from "./ui/Spinner";
 
 const BAR_COUNT = 60;
 
-/** Deterministic mountain-range shape (ported from vos-tool's CustomAudioPlayer)
- *  instead of random noise -- reads more like a real waveform. */
+/** Deterministic bars, ported from vos-tool's player. */
 const BARS = Array.from({ length: BAR_COUNT }, (_, i) => Math.max(18, Math.sin(i * 0.4) * 35 + 65));
 
-/** Full waveform player for a recording (lead page). The Leads table rows use RingPlayer. */
+/** Lead page player; the Leads table uses RingPlayer. */
 export default function AudioPlayer({ url }: { url: string }) {
   const { src, loading, error, load, playing, current, duration, togglePlay, seek, audioRef, audioProps } =
     useRecording(url);

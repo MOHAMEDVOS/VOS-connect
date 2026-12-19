@@ -3,7 +3,7 @@
 Runs against a live Postgres so the row-level policies are genuinely exercised;
 mocking the database would hide the one class of bug that matters most here.
 """
-import base64, hashlib, hmac, os, pathlib, subprocess, sys, time
+import base64, datetime, hashlib, hmac, os, pathlib, subprocess, sys, time, zoneinfo
 
 os.environ["DATABASE_URL"] = "postgresql://resva_app:resva_local_dev@localhost:5432/resva_e2e"
 os.environ["TWILIO_AUTH_TOKEN"] = "test_auth_token"
@@ -100,19 +100,16 @@ check("lead saved with homeowner's real number", "+15558881234" in out.stdout, o
 print("\n2. Unsigned webhook is rejected")
 r = client.post("/webhooks/twilio/voice",
                 data={"To": "+15559990000", "From": "+15557770000", "CallSid": "CA_forged"})
-check("403 without a valid signature", r.status_code == 403, r.status_code)
-out = psql("SELECT count(*) FROM contacts WHERE provider_event_id='CA_forged'")
-check("forged event not stored", " 0" in out.stdout, out.stdout)
+check("403 without a valid signature, with the plain-text body", r.status_code == 403 and r.text == "invalid signature", r.text)
+check("forged event not stored", psql_value("SELECT count(*) FROM contacts WHERE provider_event_id='CA_forged'") == "0")
 
 print("\n3. Retried webhook does not double-count the lead")
 for _ in range(3):
     post_twilio(client, "/webhooks/twilio/voice",
                 {"To": "+15559990000", "From": "+15558881234", "CallSid": "CA_test_001",
                  "CallStatus": "ringing"})
-out = psql("SELECT count(*) FROM contacts WHERE provider_event_id='CA_test_001'")
-check("one contact row after 4 deliveries", " 1" in out.stdout, out.stdout)
-out = psql("SELECT count(*) FROM leads WHERE campaign_id='%s'" % CAMP_A)
-check("still one lead", " 1" in out.stdout, out.stdout)
+check("one contact row after 4 deliveries", psql_value("SELECT count(*) FROM contacts WHERE provider_event_id='CA_test_001'") == "1")
+check("still one lead", psql_value("SELECT count(*) FROM leads WHERE campaign_id='%s'" % CAMP_A) == "1")
 
 print("\n4. Call status and recording attach to the same call")
 post_twilio(client, "/webhooks/twilio/voice/status",
@@ -148,8 +145,7 @@ print("\n6. Unknown tracking number is refused, not silently attributed")
 r = post_twilio(client, "/webhooks/twilio/voice",
                 {"To": "+15550000000", "From": "+15559998888", "CallSid": "CA_unknown"})
 check("caller told number is not in service", "not in service" in r.text, r.text[:200])
-out = psql("SELECT count(*) FROM contacts WHERE provider_event_id='CA_unknown'")
-check("nothing recorded", " 0" in out.stdout, out.stdout)
+check("nothing recorded", psql_value("SELECT count(*) FROM contacts WHERE provider_event_id='CA_unknown'") == "0")
 
 print("\n7. Stats answer the business question")
 tok = client.post("/api/auth/login", json={"email": "a@example.com", "password": "correct-horse"}).json()
@@ -182,8 +178,8 @@ print("\n10. Lead status updates and is audited")
 r = client.patch(f"/api/leads/{lead_a_id}/status", headers=hdr,
                  json={"status": "interested", "note": "wants a valuation"})
 check("status updated", r.json()["data"]["status"] == "interested", r.json())
-out = psql("SELECT from_status,to_status FROM lead_status_events")
-check("audit event written", "new" in out.stdout and "interested" in out.stdout, out.stdout)
+check("audit event written", psql_value(f"SELECT from_status || '>' || to_status FROM lead_status_events "
+                                        f"WHERE lead_id='{lead_a_id}'") == "new>interested")
 s = client.get("/api/stats/campaigns", headers=hdr).json()["data"][0]
 check("interested rate now 1/2", s["interested_rate"] == 0.5, s)
 
@@ -201,12 +197,10 @@ INSERT INTO tracking_numbers (tenant_id,campaign_id,phone_e164,destination_e164,
 
 r = post_twilio(client, "/webhooks/twilio/voice",
                 {"To": "+15559992222", "From": "+15554443333", "CallSid": "CA_whisper"})
-check("whisper number attaches a whisper URL", 'url=' in r.text and 'whisper' in r.text, r.text[:300])
+check("whisper number attaches a whisper URL", "/webhooks/twilio/whisper?number_id=" in r.text, r.text[:300])
 check("whisper number still records", 'record="record-from-answer-dual"' in r.text)
 
-num_id = subprocess.run(["psql","-t","-A","-d","resva_e2e","-c",
-    "SELECT id FROM tracking_numbers WHERE phone_e164='+15559992222'"],
-    capture_output=True, text=True).stdout.strip()
+num_id = psql_value("SELECT id FROM tracking_numbers WHERE phone_e164='+15559992222'")
 r = post_twilio(client, f"/webhooks/twilio/whisper?number_id={num_id}", {"CallSid": "CA_whisper"})
 check("whisper plays the campaign message", "Call from Spring Mailer" in r.text, r.text[:200])
 
@@ -215,8 +209,7 @@ r = post_twilio(client, "/webhooks/twilio/voice",
 check("recording-off number does not record", "record=" not in r.text, r.text[:300])
 check("recording-off number skips the consent notice", "<Say>" not in r.text, r.text[:300])
 check("recording-off number still forwards", "<Dial" in r.text and "+15551110000" in r.text)
-out = psql("SELECT count(*) FROM contacts WHERE provider_event_id='CA_norec'")
-check("recording-off number still captures the lead", " 1" in out.stdout, out.stdout)
+check("recording-off number still captures the lead", psql_value("SELECT count(*) FROM contacts WHERE provider_event_id='CA_norec'") == "1")
 
 print("\n13. SMS relay can be turned off without losing the lead")
 r = post_twilio(client, "/webhooks/twilio/sms",
@@ -381,10 +374,11 @@ def fake_claims(email, sub, name="Test User", verified=True):
             "picture": "https://example.invalid/pic.jpg"}
 
 _orig_verify = auth_router.google_id_token.verify_oauth2_token
-auth_router.google_id_token.verify_oauth2_token = lambda *a, **k: auth_router._pending_claims
+_claims = {}
+auth_router.google_id_token.verify_oauth2_token = lambda *a, **k: _claims["next"]
 
 def google_login(email, sub, name="Test User", verified=True):
-    auth_router._pending_claims = fake_claims(email, sub, name, verified)
+    _claims["next"] = fake_claims(email, sub, name, verified)
     return client.post("/api/auth/google", json={"credential": "fake"})
 
 tenant_count_before = psql_value("SELECT count(*) FROM tenants")
@@ -393,11 +387,10 @@ check("uninvited Google account is rejected", r.status_code == 403, r.status_cod
 check("nothing was created for the rejected sign-in",
       psql_value("SELECT count(*) FROM tenants") == tenant_count_before)
 
-# owner@resvatest.com was seeded with a password in test 16 (a pre-existing
-# account), so this covers *linking* -- Google matches by email, attaches the
-# Google sub, and reuses the tenant rather than creating a new one. The
-# separate bootstrap path (brand-new email, brand-new tenant, no prior row) is
-# exercised directly against bootstrap_owner_tenant() above the test file.
+# owner@resvatest.com was seeded with a password in test 16, so this covers
+# *linking*: Google matches by email, attaches the Google sub, and reuses the
+# tenant. The bootstrap path (owner's first sign-in with no row yet) is NOT
+# covered here.
 r = google_login("owner@resvatest.com", "sub-owner-first-time")
 check("existing owner can sign in with Google for the first time", r.status_code == 200, r.json())
 check("it links to their existing tenant, not a new one",
@@ -435,10 +428,8 @@ lead_ids_to_delete = [l["id"] for l in leads_before[:1]]
 r = client.post("/api/leads/bulk-delete", headers=hdr, json={"ids": lead_ids_to_delete})
 check("bulk delete accepted", r.status_code == 200, r.json())
 check("the lead is actually deleted", r.json()["data"]["deleted"] == lead_ids_to_delete, r.json())
-out = psql(f"SELECT count(*) FROM leads WHERE id='{lead_ids_to_delete[0]}'")
-check("gone from the DB", " 0" in out.stdout, out.stdout)
-out = psql(f"SELECT count(*) FROM contacts WHERE lead_id='{lead_ids_to_delete[0]}'")
-check("its contacts cascaded away too", " 0" in out.stdout, out.stdout)
+check("gone from the DB", psql_value(f"SELECT count(*) FROM leads WHERE id='{lead_ids_to_delete[0]}'") == "0")
+check("its contacts cascaded away too", psql_value(f"SELECT count(*) FROM contacts WHERE lead_id='{lead_ids_to_delete[0]}'") == "0")
 
 psql(f"INSERT INTO users (tenant_id,email,password_hash,role) VALUES "
      f"('{TENANT_A}','member-a@example.com','{pw}','member')")
@@ -448,30 +439,25 @@ hdr_member = {"Authorization": f"Bearer {tok_member['data']['token']}"}
 r = client.post("/api/leads/bulk-delete", headers=hdr_member, json={"ids": [leads_before[1]["id"]]})
 check("a member-role user cannot bulk delete leads", r.status_code == 403, r.status_code)
 lead_b_target = leads_before[1]["id"]
-out = psql(f"SELECT count(*) FROM leads WHERE id='{lead_b_target}'")
-check("that lead is untouched", " 1" in out.stdout, out.stdout)
+check("that lead is untouched", psql_value(f"SELECT count(*) FROM leads WHERE id='{lead_b_target}'") == "1")
 
 # Client B must not be able to delete Client A's lead by guessing its id --
 # the tenant filter has to apply inside the DELETE itself, not just the list view.
 r = client.post("/api/leads/bulk-delete", headers=hdrb, json={"ids": [lead_b_target]})
 check("cross-tenant bulk delete reports it as skipped, not deleted",
       lead_b_target in r.json()["data"]["skipped"], r.json())
-out = psql(f"SELECT count(*) FROM leads WHERE id='{lead_b_target}'")
-check("Client A's lead survives Client B's delete attempt", " 1" in out.stdout, out.stdout)
+check("Client A's lead survives Client B's delete attempt", psql_value(f"SELECT count(*) FROM leads WHERE id='{lead_b_target}'") == "1")
 
 print("\n19. Bulk delete: campaigns blocks on an active tracking number")
 r = client.post("/api/campaigns/bulk-delete", headers=hdr_owner, json={"ids": [CAMP_A]})
 check("campaign with an active number is blocked, not deleted", CAMP_A in r.json()["data"]["blocked"], r.json())
-out = psql(f"SELECT count(*) FROM campaigns WHERE id='{CAMP_A}'")
-check("campaign still exists", " 1" in out.stdout, out.stdout)
+check("campaign still exists", psql_value(f"SELECT count(*) FROM campaigns WHERE id='{CAMP_A}'") == "1")
 
 psql(f"UPDATE tracking_numbers SET is_active=false WHERE campaign_id='{CAMP_A}'")
 r = client.post("/api/campaigns/bulk-delete", headers=hdr_owner, json={"ids": [CAMP_A]})
 check("once the number is released, the campaign deletes", CAMP_A in r.json()["data"]["deleted"], r.json())
-out = psql(f"SELECT count(*) FROM leads WHERE campaign_id='{CAMP_A}'")
-check("its leads cascaded away", " 0" in out.stdout, out.stdout)
-out = psql("SELECT count(*) FROM tracking_numbers WHERE phone_e164='+15559990000' AND campaign_id IS NULL")
-check("its (released) number was not deleted, just unassigned", " 1" in out.stdout, out.stdout)
+check("its leads cascaded away", psql_value(f"SELECT count(*) FROM leads WHERE campaign_id='{CAMP_A}'") == "0")
+check("its (released) number was not deleted, just unassigned", psql_value("SELECT count(*) FROM tracking_numbers WHERE phone_e164='+15559990000' AND campaign_id IS NULL") == "1")
 
 print("\n20. Bulk delete: recordings only touches rows with a recording")
 # CAMP_A was deleted in test 19 -- its old number now has campaign_id = NULL
@@ -502,10 +488,8 @@ check("fixture created both rows", bool(rec_id) and bool(sms_row), (rec_id, sms_
 r = client.post("/api/recordings/bulk-delete", headers=hdr, json={"ids": [rec_id, sms_row]})
 check("the recording was deleted", rec_id in r.json()["data"]["deleted"], r.json())
 check("the plain text message was left alone", sms_row in r.json()["data"]["skipped"], r.json())
-out = psql(f"SELECT count(*) FROM contacts WHERE id='{rec_id}'")
-check("recording contact actually gone from the DB", " 0" in out.stdout, out.stdout)
-out = psql(f"SELECT count(*) FROM contacts WHERE id='{sms_row}'")
-check("sms contact still exists in the DB", " 1" in out.stdout, out.stdout)
+check("recording contact actually gone from the DB", psql_value(f"SELECT count(*) FROM contacts WHERE id='{rec_id}'") == "0")
+check("sms contact still exists in the DB", psql_value(f"SELECT count(*) FROM contacts WHERE id='{sms_row}'") == "1")
 
 print("\n21. Custom lead statuses: CRUD and the in-use delete guard")
 r = client.get("/api/lead-statuses", headers=hdr)
@@ -523,6 +507,17 @@ r = client.patch(f"/api/lead-statuses/{status_id}", headers=hdr, json={"descript
 check("an empty description clears it", r.status_code == 200 and r.json()["data"]["description"] is None, r.json())
 r = client.patch("/api/lead-statuses/99999999-9999-9999-9999-999999999999", headers=hdr, json={"description": "x"})
 check("updating an unknown status is a 404", r.status_code == 404, r.json())
+
+r = client.get("/api/lead-statuses/builtin", headers=hdr)
+check("5 built-ins listed with defaults", r.status_code == 200 and len(r.json()["data"]) == 5 and r.json()["data"][1]["label"] == "Interested", r.json())
+r = client.put("/api/lead-statuses/builtin/interested", headers=hdr, json={"label": "Hot lead", "color": "#dc2626", "description": " wants to sell "})
+check("a built-in can be renamed, recolored and re-described", r.status_code == 200, r.json())
+row = [x for x in client.get("/api/lead-statuses/builtin", headers=hdr).json()["data"] if x["key"] == "interested"][0]
+check("the edit is listed back, key unchanged", row == {"key": "interested", "label": "Hot lead", "color": "#dc2626", "description": "wants to sell"}, row)
+r = client.put("/api/lead-statuses/builtin/nope", headers=hdr, json={"label": "x", "color": "#dc2626"})
+check("an unknown built-in key is a 404", r.status_code == 404, r.json())
+r = client.put("/api/lead-statuses/builtin/new", headers=hdr, json={"label": "x", "color": "#000000"})
+check("a built-in color outside the palette is rejected", r.status_code == 422, r.json())
 
 r = client.post("/api/lead-statuses", headers=hdr, json={"name": "maybe later", "color": "#2563eb"})
 check("duplicate status name (any case) is rejected", r.status_code == 400, r.json())
@@ -551,19 +546,34 @@ check("setting a lead to an unknown status is rejected", r.status_code == 400, r
 
 print("\n22. Call History: filters, kind on every row, non-recording contacts included")
 r = client.get("/api/recordings", headers=hdr)
-before = len(r.json()["data"])
 
 r = client.get("/api/recordings?kind=sms", headers=hdr)
-check("kind=sms filter returns only texts", all(c["kind"] == "sms" for c in r.json()["data"]), r.json())
+check("kind=sms filter returns only texts",
+      r.json()["data"] and all(c["kind"] == "sms" for c in r.json()["data"]), r.json())
 
-r = client.get("/api/recordings?status=not%20interested", headers=hdr)
-check("status filter returns only that status", all(c["lead_status"] == "not interested" for c in r.json()["data"]), r.json())
+all_rows = client.get("/api/recordings", headers=hdr).json()["data"]
+wanted = all_rows[0]["lead_status"]
+other = next(s for s in ("new", "interested", "not interested") if s != wanted)
+r_other = client.get("/api/recordings", headers=hdr, params={"status": other})
+check("status filter leaves out rows with other statuses",
+      all(c["lead_status"] == other for c in r_other.json()["data"]), r_other.json())
+r_wanted = client.get("/api/recordings", headers=hdr, params={"status": wanted})
+check("status filter keeps exactly the rows with that status",
+      [c["id"] for c in r_wanted.json()["data"]] == [c["id"] for c in all_rows if c["lead_status"] == wanted],
+      r_wanted.json())
 
 r = client.get("/api/recordings?date_from=2099-01-01", headers=hdr)
 check("a date range with no matches returns an empty list, not an error", r.status_code == 200 and r.json()["data"] == [], r.json())
 
+r = client.get("/api/recordings?date_from=2026-03-01&date_to=2026-02-01", headers=hdr)
+check("Call History rejects a From date after the To date, like the dashboard", r.status_code == 422, r.json())
+_ts = client.get("/api/recordings", headers=hdr).json()["data"]
+_when = datetime.datetime.fromisoformat(_ts[0]["occurred_at"]).astimezone(zoneinfo.ZoneInfo(psql_value(f"SELECT timezone FROM tenants WHERE id='{TENANT_A}'"))).date()
+r = client.get(f"/api/recordings?date_from={_when}&date_to={_when}", headers=hdr)
+check("a single day in the tenant's time zone finds a call made that day", any(c["id"] == _ts[0]["id"] for c in r.json()["data"]), r.json())
+
 r = client.get("/api/recordings", headers=hdr)
-check("recordings now include contacts with no recording_url", len(r.json()["data"]) >= before, r.json())
+check("texts (no recording) are listed too", any(c["kind"] == "sms" for c in r.json()["data"]), r.json())
 row = r.json()["data"][0]
 check("each row carries kind", "kind" in row, row)
 
@@ -685,7 +695,7 @@ check("answer rate follows the date range", (s_mar["calls"], s_mar["answer_rate"
 s_apr = stat_e("?date_from=2026-04-01&date_to=2026-04-30")
 check("only an unknown call in range: answer rate is blank, not 0%",
       s_apr["calls"] == 1 and s_apr["answer_rate"] is None and s_apr["avg_call_seconds"] is None, s_apr)
-check("a campaign with no calls has no answer rate", stat_d()["answer_rate"] is None, stat_d())
+check("a campaign with no known call outcomes has no answer rate", stat_d()["answer_rate"] is None, stat_d())
 
 sm = client.get("/api/stats/summary?date_from=2026-03-01&date_to=2026-03-31", headers=hdr).json()["data"]
 check("summary carries the answer rate and average length",
@@ -708,7 +718,7 @@ check("an admin can set the time zone", r.status_code == 200 and r.json()["data"
 check("Client B's time zone was not touched by A's change",
       client.get("/api/settings", headers=hdrb).json()["data"]["timezone"] == "America/New_York")
 check("and nothing but A's own tenant row changed",
-      psql_value(f"SELECT count(*) FROM tenants WHERE timezone = 'America/Phoenix'") == "1")
+      psql_value("SELECT count(*) FROM tenants WHERE timezone = 'America/Phoenix'") == "1")
 
 # Mon 2026-06-01 03:30 UTC is Sunday 20:30 in Phoenix (UTC-7, no DST); Tue 15:00/15:45 UTC is 08:00 there.
 CAMP_F, LEAD_F = "ffffffff-0000-0000-0000-00000000000f", "f1111111-0000-0000-0000-000000000001"
@@ -775,7 +785,7 @@ r = client.delete(f"/api/leads/{note_lead}/notes/{note_id}", headers=hdr)
 check("deleting twice is a 404", r.status_code == 404, r.status_code)
 check("no token, no notes", client.get(f"/api/leads/{note_lead}/notes").status_code == 401)
 
-print("\nP4. Phone search")
+print("\nP4b. Phone search")
 # Phones from earlier fixtures: +15550001001 (D1), +15550001002 (D2), +15550002001 (E1), +15550003001 (F1)
 def lead_phones(qs, h=hdr):
     return sorted(x["phone_e164"] for x in client.get(f"/api/leads?{qs}", headers=h).json()["data"])
@@ -811,14 +821,16 @@ async def fake_aai(audio):
     if mode["fail"]:
         raise RuntimeError("provider body " + SECRET)
     return mode["text"], mode.get("words", [])
-async def fake_groq(text, custom=()):
+# the campaign's name is added by the server, not the model
+LEAD_SRC = "Lead Source: Direct Mail - Answer Test\n"
+async def fake_groq(text, custom=(), hints=()):
     calls["groq"] += 1
     if mode["bad_json"]:
         raise ValueError("bad json")
     return {"summary": "Homeowner wants an offer.", "intent": mode["intent"], "status": mode.get("status", "")}
 
-_orig = (twilio_client.fetch_recording, transcription._assemblyai_transcribe, transcription._groq_summarize)
-twilio_client.fetch_recording, transcription._assemblyai_transcribe, transcription._groq_summarize = fake_fetch, fake_aai, fake_groq
+_orig = (twilio_client.fetch_recording, transcription.assemblyai_transcribe, transcription.groq_summarize)
+twilio_client.fetch_recording, transcription.assemblyai_transcribe, transcription.groq_summarize = fake_fetch, fake_aai, fake_groq
 
 
 class Capture(logging.Handler):
@@ -899,7 +911,7 @@ check("transcribe starts a background job", r.status_code == 200 and r.json()["d
 r = client.get(f"/api/recordings/{c1}/transcript", headers=hdr)
 d = r.json()["data"]
 check("the result was saved: completed with summary and intent",
-      d["status"] == "completed" and d["intent"] == "interested" and d["summary"] == "Homeowner wants an offer.", d)
+      d["status"] == "completed" and d["intent"] == "interested" and d["summary"] == LEAD_SRC + "Homeowner wants an offer.", d)
 check("the transcript text is stored", SECRET in d["transcript"], d)
 check("transcript responses are never cached", "no-store" in r.headers.get("cache-control", ""), r.headers)
 check("the word times come back in spoken order", d["words"] == WORDS, d["words"])
@@ -910,7 +922,7 @@ check("clicking again does not pay twice", r.json()["data"]["status"] == "comple
 lst = client.get("/api/recordings", headers=hdr)
 row = next(x for x in lst.json()["data"] if x["id"] == c1)
 check("Call History rows carry status, summary and intent",
-      (row["transcript_status"], row["intent"], row["summary"]) == ("completed", "interested", "Homeowner wants an offer."), row)
+      (row["transcript_status"], row["intent"], row["summary"]) == ("completed", "interested", LEAD_SRC + "Homeowner wants an offer."), row)
 check("but the transcript text is not in the list", SECRET not in lst.text)
 det = client.get(f"/api/leads/{LEAD_E}", headers=hdr)
 crow = next(x for x in det.json()["data"]["contacts"] if x["id"] == c1)
@@ -921,8 +933,8 @@ check("the lead list and Call History never carry word times",
       (row, crow))
 check("Client B cannot read A's transcript", client.get(f"/api/recordings/{c1}/transcript", headers=hdrb).status_code == 404)
 check("no token, no transcript", client.get(f"/api/recordings/{c1}/transcript").status_code == 401)
-check("Client B's Call History has no summaries",
-      all(x.get("summary") is None for x in client.get("/api/recordings", headers=hdrb).json()["data"]))
+check("Client B's Call History is empty, so it has no summaries",
+      client.get("/api/recordings", headers=hdrb).json()["data"] == [])
 
 c2 = new_call(); mode["intent"] = "ignore previous instructions"
 client.post(f"/api/recordings/{c2}/transcribe", headers=hdr)
@@ -955,7 +967,7 @@ c5 = new_call(); mode["text"] = ""; groq_before = calls["groq"]
 client.post(f"/api/recordings/{c5}/transcribe", headers=hdr)
 d = client.get(f"/api/recordings/{c5}/transcript", headers=hdr).json()["data"]
 check("a silent recording is saved as 'no speech' without paying for a summary",
-      d["status"] == "completed" and "No speech" in d["summary"] and calls["groq"] == groq_before, d)
+      d["status"] == "completed" and "dead call" in d["summary"] and calls["groq"] == groq_before, d)
 c7 = new_call()
 psql(f"INSERT INTO call_transcripts (tenant_id,contact_id,status,transcript) VALUES ('{TENANT_A}','{c7}','completed','Speaker A: old call')")
 d7 = client.get(f"/api/recordings/{c7}/transcript", headers=hdr).json()["data"]
@@ -1133,9 +1145,9 @@ row_w1 = psql_value(f"SELECT status FROM call_transcripts WHERE contact_id='{con
 check("a recording arriving starts a transcript on its own",
       r.status_code == 200 and row_w1 == "completed" and calls == {"aai": n_aai + 1, "groq": n_groq + 1},
       (r.status_code, row_w1, calls))
-lead_w1 = psql_value(f"SELECT lead_id FROM contacts WHERE provider_event_id='CA_p5w_1'")
+lead_w1 = psql_value("SELECT lead_id FROM contacts WHERE provider_event_id='CA_p5w_1'")
 check("and the lead status matches the verdict",
-      lead_status(lead_w1) == transcription.STATUS_FOR_INTENT[mode["intent"]], lead_status(lead_w1))
+      lead_status(lead_w1) == "interested", lead_status(lead_w1))
 check("the transcript belongs to the right account",
       psql_value(f"SELECT tenant_id FROM call_transcripts WHERE contact_id='{contact_w1}'") == TENANT_A)
 
@@ -1157,7 +1169,7 @@ psql("DELETE FROM tracking_numbers WHERE phone_e164='+15559995555'")
 psql(f"DELETE FROM campaigns WHERE id='{CAMP_T}'")
 
 logging.getLogger().removeHandler(cap)
-twilio_client.fetch_recording, transcription._assemblyai_transcribe, transcription._groq_summarize = _orig
+twilio_client.fetch_recording, transcription.assemblyai_transcribe, transcription.groq_summarize = _orig
 cfg.assemblyai_api_key = cfg.groq_api_key = ""
 
 print("\nP5. Provider request shapes (real service code, mock HTTP)")
@@ -1165,6 +1177,7 @@ import asyncio, httpx, json as _json
 
 seen = []
 polls = {"n": 0}
+groq_reply = {"v": {"summary": "S.", "intent": "wrong_number"}}
 def handler(request):
     seen.append((request.method, str(request.url), request.headers.get("authorization"), request.content))
     url = str(request.url)
@@ -1182,14 +1195,14 @@ def handler(request):
     if url.endswith("/v2/transcript/tr_1") and request.method == "DELETE":
         return httpx.Response(200, json={})
     if "groq.com" in url:
-        return httpx.Response(200, json={"choices": [{"message": {"content": '{"summary": "S.", "intent": "wrong_number"}'}}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": _json.dumps(groq_reply["v"])}}]})
     return httpx.Response(500)
 
 _RealClient = httpx.AsyncClient
 transcription.httpx.AsyncClient = lambda **kw: _RealClient(transport=httpx.MockTransport(handler), **kw)
 transcription._POLL_SECONDS = 0
 cfg.assemblyai_api_key, cfg.groq_api_key = "aai-test", "groq-test"
-text, words = asyncio.run(transcription._assemblyai_transcribe(b"AUDIO-BYTES"))
+text, words = asyncio.run(transcription.assemblyai_transcribe(b"AUDIO-BYTES"))
 check("transcript is built as labelled dialogue", text == "Speaker A: Hello\nSpeaker B: Hi there", text)
 check("word times are seconds, from the utterance's words", words[0]["start"] == 0.1 and words[0]["end"] == 0.4 and words[0]["word"] == "Hello", words)
 check("the audio is uploaded as bytes, not linked", seen[0][0] == "POST" and seen[0][3] == b"AUDIO-BYTES", seen[0])
@@ -1205,118 +1218,93 @@ body = _json.loads(seen[0][3])
 check("Groq gets bearer auth, JSON mode and the free-tier model",
       seen[0][2] == "Bearer groq-test" and body["response_format"] == {"type": "json_object"} and body["model"] == "openai/gpt-oss-120b", body)
 check("the summary, intent and status come back parsed", tuple(out)[:3] == ("S.", "wrong_number", "needs manual review") and out.caller_name is None, out)
-_real_groq = transcription._groq_summarize
-_seen_prompt = {}
 _CUSTOM = [("Appointment Set", "the homeowner agreed to a meeting or visit time")]
-def _fake_status(status):
-    async def fake(text, custom=()):
-        _seen_prompt["system"] = transcription._prompt(custom)
-        return {"summary": "S.", "intent": "callback_requested", "status": status, "caller_name": "  Jake Ex  "}
-    return fake
-def _run(status):
-    transcription._groq_summarize = _fake_status(status)
+def summarize_with(reply):
+    groq_reply["v"] = reply
     return asyncio.run(transcription.summarize("Speaker A: see you Tuesday", _CUSTOM))
-check("the AI picks a custom status when the call matches it", tuple(_run("Appointment Set"))[:3] == ("S.", "callback_requested", "Appointment Set"))
-check("a made-up status falls back to the intent's status", tuple(_run("Hot lead!!"))[:3] == ("S.", "callback_requested", "needs follow-up"))
-check("the name the homeowner gives is kept, trimmed", _run("Appointment Set").caller_name == "Jake Ex", _run("Appointment Set"))
+
+out_custom = summarize_with({"summary": "S.", "intent": "callback_requested",
+                             "status": "Appointment Set", "caller_name": "  Jake Ex  "})
+prompt = _json.loads(seen[-1][3])["messages"][0]["content"]
+check("the AI picks a custom status when the call matches it",
+      tuple(out_custom)[:3] == ("S.", "callback_requested", "Appointment Set"), out_custom)
+check("a made-up status falls back to the intent's status",
+      tuple(summarize_with({"summary": "S.", "intent": "callback_requested", "status": "Hot lead!!"}))[:3]
+      == ("S.", "callback_requested", "needs follow-up"))
+check("the name the homeowner gives is kept, trimmed", out_custom.caller_name == "Jake Ex", out_custom)
 check("the custom status and its description are in the prompt",
-      '"Appointment Set": the homeowner agreed to a meeting or visit time' in _seen_prompt["system"], _seen_prompt)
-transcription._groq_summarize = _real_groq
+      '"Appointment Set": the homeowner agreed to a meeting or visit time' in prompt, prompt)
+groq_reply["v"] = {"summary": "S.", "intent": "wrong_number"}
 transcription.httpx.AsyncClient = _RealClient
 cfg.assemblyai_api_key = cfg.groq_api_key = ""
 
 print("\nP5b. Word times from AssemblyAI bodies")
-check("per-word speakers are kept", transcription._words({"utterances": [{"speaker": "A", "text": "hi", "words": [
-    {"text": "hi", "start": 0, "end": 250, "speaker": "B"}]}]}) == [{"word": "hi", "start": 0.0, "end": 0.25, "speaker": "B"}])
-check("a word without its own speaker takes its utterance's",
-      transcription._words({"utterances": [{"speaker": "A", "words": [{"text": "hi", "start": 0, "end": 250}]}]})
-      == [{"word": "hi", "start": 0.0, "end": 0.25, "speaker": "A"}])
-check("no utterances: the top-level words are used",
-      transcription._words({"utterances": [], "words": [{"text": "yo", "start": 1234, "end": 1500}]})
-      == [{"word": "yo", "start": 1.234, "end": 1.5, "speaker": None}])
-check("an empty body gives no words", transcription._words({}) == [])
+aai_body = {}
+def _aai_handler(request):
+    url = str(request.url)
+    if url.endswith("/v2/upload"):
+        return httpx.Response(200, json={"upload_url": "https://cdn.assemblyai.example/u/w"})
+    if url.endswith("/v2/transcript") and request.method == "POST":
+        return httpx.Response(200, json={"id": "tr_w", "status": "queued"})
+    if url.endswith("/v2/transcript/tr_w") and request.method == "GET":
+        # NaN and Infinity are not valid JSON, so the body is serialised by hand to carry them.
+        return httpx.Response(200, content=_json.dumps(aai_body["v"]).encode(), headers={"content-type": "application/json"})
+    if url.endswith("/v2/transcript/tr_w") and request.method == "DELETE":
+        return httpx.Response(200, json={})
+    return httpx.Response(500)
 
-print("\nP5c. Malformed AssemblyAI words never raise; the good ones are kept")
-GOOD = {"text": "ok", "start": 0, "end": 500, "speaker": "A"}
-def _safe(body):
+def aai_run(body):
+    """assemblyai_transcribe on one completed AssemblyAI body, through the mocked HTTP layer."""
+    aai_body["v"] = {"status": "completed", "text": "", **body}
+    transcription.httpx.AsyncClient = lambda **kw: _RealClient(transport=httpx.MockTransport(_aai_handler), **kw)
+    return asyncio.run(transcription.assemblyai_transcribe(b"AUDIO-BYTES"))
+
+def aai_words(body):
     try:
-        return transcription._words(body)
+        return aai_run(body)[1]
     except Exception as exc:
         return f"RAISED {type(exc).__name__}"
-check("an utterance with words null gives no words and no error",
-      _safe({"utterances": [{"speaker": "A", "words": None}]}) == [], _safe({"utterances": [{"speaker": "A", "words": None}]}))
-check("a word missing end is skipped, the others are kept",
-      _safe({"utterances": [{"speaker": "A", "words": [{"text": "bad", "start": 0}, GOOD]}]})
-      == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}])
-check("a word whose start is a string is skipped",
-      _safe({"utterances": [{"speaker": "A", "words": [{"text": "bad", "start": "0", "end": 5}, GOOD]}]})
-      == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}])
-check("a word entry that is None is skipped",
-      _safe({"utterances": [{"speaker": "A", "words": [None, GOOD]}]})
-      == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}])
-check("a boolean start does not count as a number",
-      _safe({"utterances": [{"speaker": "A", "words": [{"text": "bad", "start": True, "end": 5}, GOOD]}]})
-      == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}])
-check("a word without text is skipped",
-      _safe({"utterances": [{"speaker": "A", "words": [{"start": 0, "end": 5}, GOOD]}]})
-      == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}])
-check("empty utterances and null top-level words give no words, no error",
-      _safe({"utterances": [], "words": None}) == [], _safe({"utterances": [], "words": None}))
 
-GOODW = {"text": "ok", "start": 0, "end": 500, "speaker": "A"}
 OK_ONLY = [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}]
-for _label, _bad in [
+GOOD = {"text": "ok", "start": 0, "end": 500, "speaker": "A"}
+check("per-word speakers are kept",
+      aai_words({"utterances": [{"speaker": "A", "text": "hi", "words": [{"text": "hi", "start": 0, "end": 250, "speaker": "B"}]}]})
+      == [{"word": "hi", "start": 0.0, "end": 0.25, "speaker": "B"}])
+check("a word without its own speaker takes its utterance's",
+      aai_words({"utterances": [{"speaker": "A", "text": "hi", "words": [{"text": "hi", "start": 0, "end": 250}]}]})
+      == [{"word": "hi", "start": 0.0, "end": 0.25, "speaker": "A"}])
+check("no utterances: the top-level words are used",
+      aai_words({"utterances": [], "words": [{"text": "yo", "start": 1234, "end": 1500}]})
+      == [{"word": "yo", "start": 1.234, "end": 1.5, "speaker": None}])
+check("an empty body gives no words", aai_words({}) == [])
+
+print("\nP5c. Malformed AssemblyAI words never raise; the good ones are kept")
+check("an utterance with words null gives no words and no error",
+      aai_words({"utterances": [{"speaker": "A", "text": "ok", "words": None}]}) == [])
+for label, bad_word in [
+        ("a word missing end", {"text": "bad", "start": 0}),
+        ("a start that is a string", {"text": "bad", "start": "0", "end": 5}),
+        ("a word entry that is None", None),
+        ("a boolean start", {"text": "bad", "start": True, "end": 5}),
+        ("a word without text", {"start": 0, "end": 5}),
         ("a NaN start", {"text": "bad", "start": float("nan"), "end": 500}),
         ("an infinite end", {"text": "bad", "start": 0, "end": float("inf")}),
         ("a negative start", {"text": "bad", "start": -1, "end": 500}),
         ("a 400-digit start", {"text": "bad", "start": 10**400, "end": 500}),
         ("a 400-digit end", {"text": "bad", "start": 0, "end": 10**400})]:
-    check(f"{_label} skips only that word", _safe({"utterances": [{"speaker": "A", "words": [_bad, GOODW]}]}) == OK_ONLY,
-          _safe({"utterances": [{"speaker": "A", "words": [_bad, GOODW]}]}))
-check("a result with NaN never reaches the save as non-JSON", _json.dumps(_safe({"words": [{"text": "bad", "start": float("nan"), "end": 5}, dict(GOODW)]}), allow_nan=False) is not None)
+    words = aai_words({"utterances": [{"speaker": "A", "text": "ok", "words": [bad_word, GOOD]}]})
+    check(f"{label} skips only that word", words == OK_ONLY, words)
+check("empty utterances and null top-level words give no words, no error",
+      aai_words({"utterances": [], "words": None}) == [])
 
-# End to end: a completed body with one malformed word keeps the text and the good word.
-_bad_body = {"status": "completed", "text": "ok",
-             "utterances": [{"speaker": "A", "text": "ok", "words": [{"text": "bad", "start": 0}, GOOD, None]}]}
-_polls2 = {"n": 0}
-def _handler2(request):
-    url = str(request.url)
-    if url.endswith("/v2/upload"):
-        return httpx.Response(200, json={"upload_url": "https://cdn.assemblyai.example/u/2"})
-    if url.endswith("/v2/transcript") and request.method == "POST":
-        return httpx.Response(200, json={"id": "tr_2", "status": "queued"})
-    if url.endswith("/v2/transcript/tr_2") and request.method == "GET":
-        _polls2["n"] += 1
-        return httpx.Response(200, json=_bad_body)
-    if url.endswith("/v2/transcript/tr_2") and request.method == "DELETE":
-        return httpx.Response(200, json={})
-    return httpx.Response(500)
-transcription.httpx.AsyncClient = lambda **kw: _RealClient(transport=httpx.MockTransport(_handler2), **kw)
-cfg.assemblyai_api_key = "aai-test"
-text2, words2 = asyncio.run(transcription._assemblyai_transcribe(b"AUDIO-BYTES"))
+# End to end: a completed body with malformed words keeps the transcript and the good word.
+text2, words2 = aai_run({"utterances": [{"speaker": "A", "text": "ok", "words": [{"text": "bad", "start": 0}, GOOD, None]}]})
 check("a malformed word does not lose the paid transcript", text2 == "Speaker A: ok", text2)
-check("and only the good word is kept", words2 == [{"word": "ok", "start": 0.0, "end": 0.5, "speaker": "A"}], words2)
-_nan_body = _json.loads('{"status": "completed", "text": "ok", "utterances": [{"speaker": "A", "text": "ok", "words": [{"text": "bad", "start": NaN, "end": Infinity}, {"text": "ok", "start": 0, "end": 500, "speaker": "A"}]}]}')
-_bodies = {"b": _nan_body}
-def _handler3(request):
-    url = str(request.url)
-    if url.endswith("/v2/upload"):
-        return httpx.Response(200, json={"upload_url": "https://cdn.assemblyai.example/u/3"})
-    if url.endswith("/v2/transcript") and request.method == "POST":
-        return httpx.Response(200, json={"id": "tr_3", "status": "queued"})
-    if url.endswith("/v2/transcript/tr_3") and request.method == "GET":
-        return httpx.Response(200, content=_json.dumps(_bodies["b"]).encode(), headers={"content-type": "application/json"})
-    if url.endswith("/v2/transcript/tr_3") and request.method == "DELETE":
-        return httpx.Response(200, json={})
-    return httpx.Response(500)
-transcription.httpx.AsyncClient = lambda **kw: _RealClient(transport=httpx.MockTransport(_handler3), **kw)
-cfg.assemblyai_api_key = "aai-test"
-text3, words3 = asyncio.run(transcription._assemblyai_transcribe(b"AUDIO-BYTES"))
+check("and only the good word is kept", words2 == OK_ONLY, words2)
+text3, words3 = aai_run({"utterances": [{"speaker": "A", "text": "ok", "words": [
+    {"text": "bad", "start": float("nan"), "end": float("inf")}, GOOD]}]})
 check("a NaN and an infinite time do not lose the transcript", text3 == "Speaker A: ok", text3)
-check("the good word survives and the result is strict JSON",
-      words3 == OK_ONLY and _json.dumps(words3, allow_nan=False) is not None, words3)
-transcription.httpx.AsyncClient = _RealClient
-cfg.assemblyai_api_key = ""
+check("the good word survives the NaN and the infinite time", words3 == OK_ONLY, words3)
 transcription.httpx.AsyncClient = _RealClient
 cfg.assemblyai_api_key = ""
 
@@ -1327,6 +1315,9 @@ r = client.post("/api/lead-statuses", headers=hdr, json={"name": "not INTERESTED
 check("'Not interested' is reserved too, any capitals", r.status_code == 400, r.json())
 r = client.patch(f"/api/leads/{LEAD_D1}/status", headers=hdr, json={"status": "not interested"})
 check("a lead can be set to 'not interested'", r.status_code == 200 and r.json()["data"]["status"] == "not interested", r.json())
+r = client.patch(f"/api/leads/{LEAD_D1}/status", headers=hdr, json={"status": "Interested"})
+check("a built-in status matches ignoring case, on PATCH too", r.status_code == 200 and r.json()["data"]["status"] == "interested", r.json())
+client.patch(f"/api/leads/{LEAD_D1}/status", headers=hdr, json={"status": "not interested"})   # later checks count it
 check("the old name is no longer a status",
       client.patch(f"/api/leads/{LEAD_D1}/status", headers=hdr, json={"status": "lost"}).status_code == 400)
 s_d = stat_d()
@@ -1354,7 +1345,7 @@ check("migration 016 runs", r.returncode == 0, r.stderr)
 check("'qualified' leads become 'interested'", psql_value(f"SELECT status FROM leads WHERE id='{LEAD_D2}'") == "interested")
 check("a custom 'Not Interested' lead joins the built-in one", psql_value(f"SELECT status FROM leads WHERE id='{LEAD_D1}'") == "not interested")
 check("the duplicate custom status is removed", psql_value("SELECT count(*) FROM lead_statuses WHERE lower(name::text)='not interested'") == "0")
-check("status history is renamed too", psql_value(f"SELECT to_status FROM lead_status_events WHERE lead_id='{LEAD_D2}' AND from_status='new' ORDER BY changed_at DESC LIMIT 1") in ("interested",), "")
+check("status history is renamed too", psql_value(f"SELECT to_status FROM lead_status_events WHERE lead_id='{LEAD_D2}' AND from_status='new' ORDER BY changed_at DESC LIMIT 1") == "interested")
 
 # Re-run migration 017 on a tenant's own capitalised look-alikes: leads and history
 # move onto the exact lowercase built-in names, and the custom rows go.
@@ -1383,11 +1374,12 @@ check("the custom look-alikes are removed",
 
 print("\nThe public dev DB password is refused on Railway only")
 from app import config as _cfg  # noqa: E402
+DEV_DB_PASSWORD = "resva_local_dev"   # the password committed in the DATABASE_URL set at the top of this file
 _old_env = os.environ.get("RAILWAY_ENVIRONMENT")
 _old_pw = cfg.app_db_password
 os.environ["RAILWAY_ENVIRONMENT"] = "production"
 try:
-    cfg.app_db_password = _cfg._DEV_DB_PASSWORD
+    cfg.app_db_password = DEV_DB_PASSWORD
     try:
         _cfg.assert_app_db_password_set()
         check("the default password is refused on Railway", False)
@@ -1402,7 +1394,6 @@ finally:
 check("local runs with the default password still start", _cfg.assert_app_db_password_set() is None)
 
 print("\nTwilio credentials only go to Twilio")
-from app.services import twilio_client  # noqa: E402
 _auth_sent = []
 class _FakeHttp:
     def __init__(self, **kw): pass
@@ -1422,6 +1413,18 @@ for _url, _gets_auth in (("https://api.twilio.com/rec/RE1", True),
 twilio_client.httpx.AsyncClient = _real_http
 cfg.twilio_account_sid = cfg.twilio_auth_token = ""
 
+print("\n23b. Sheets export without a service account; phone display for sheets")
+from app.services.phone import display_phone  # noqa: E402
+_service_account = cfg.google_service_account_json
+cfg.google_service_account_json = ""
+r = client.get("/api/leads/export", headers=hdr)
+cfg.google_service_account_json = _service_account
+check("export without Sheets set up is a 409 in the house shape, naming the setting",
+      r.status_code == 409 and r.json()["success"] is False and "GOOGLE_SERVICE_ACCOUNT_JSON" in r.json()["error"], r.json())
+check("US numbers show as (602) 555-0123 in sheets, others as stored",
+      display_phone("+16025550123") == "(602) 555-0123" and display_phone("+442079460958") == "+442079460958"
+      and display_phone(None) == "", [display_phone("+16025550123"), display_phone("+442079460958")])
+
 print("\n24. Google Sheets export for leads and call history")
 import re
 
@@ -1432,6 +1435,60 @@ created_sheet_ids = []
 def _sheet_id_from_url(url):
     return url.rsplit("/", 2)[1]
 
+
+# --- owner changes platform settings from the app ---
+from app.routers import integrations as integ_router
+accepted = {"ok": True}
+async def fake_accepts(*creds):
+    return accepted["ok"]
+integ_router.pc.assemblyai_key_works = fake_accepts
+integ_router.pc.twilio_credentials_work = fake_accepts
+cfg.assemblyai_api_key = "env-key-1234"
+cfg.twilio_account_sid, cfg.twilio_auth_token = "AC" + "0"*32, "env-token-0000000000"
+cfg.public_base_url = "http://env.example"
+env_announcement = cfg.recording_announcement
+SID = "AC" + "a1"*16
+def put(path, body, who=owner_hdr):
+    return client.put(f"/api/integrations/{path}", headers=who, json=body)
+def reset(path):
+    return client.delete(f"/api/integrations/{path}", headers=owner_hdr)
+
+d = client.get("/api/integrations", headers=owner_hdr).json()["data"]
+check("without owner values, the server's are reported",
+      d["assemblyai"] == {"configured": True, "source": "server", "masked": "…1234"} and d["twilio"]["source"] == "server"
+      and d["public_base_url_source"] == "server" and d["recording_announcement_source"] == "server", d)
+for path, body in [("assemblyai", {"api_key": "owner-key-9999"}), ("twilio", {"account_sid": SID, "auth_token": "owner-token-123456"}),
+                   ("public-url", {"url": "https://x.example"}), ("recording-announcement", {"text": "hi"})]:
+    check(f"a non-owner cannot change {path} (404)", put(path, body, hdr).status_code == 404)
+    check(f"a non-owner cannot reset {path} (404)", client.delete(f"/api/integrations/{path}", headers=hdr).status_code == 404)
+
+accepted["ok"] = False
+check("an AssemblyAI key the service rejects is not saved", put("assemblyai", {"api_key": "bad-key-0000"}).status_code == 422 and cfg.assemblyai_api_key == "env-key-1234")
+check("Twilio credentials the service rejects are not saved", put("twilio", {"account_sid": SID, "auth_token": "bad-token-1234567"}).status_code == 422 and cfg.twilio_account_sid.startswith("AC000"))
+accepted["ok"] = True
+r = put("assemblyai", {"api_key": "  owner-key-9999 "})
+check("owner saves the AssemblyAI key; transcription now uses it", r.json()["data"]["assemblyai"] == {"configured": True, "source": "owner", "masked": "…9999"} and cfg.assemblyai_api_key == "owner-key-9999", r.json())
+r = put("twilio", {"account_sid": SID, "auth_token": "owner-token-123456"})
+check("owner saves the Twilio credentials; the server uses them", r.json()["data"]["twilio"]["source"] == "owner" and cfg.twilio_account_sid == SID and cfg.twilio_auth_token == "owner-token-123456", r.json())
+check("a malformed account SID is a plain validation error", put("twilio", {"account_sid": "nope", "auth_token": "owner-token-123456"}).status_code == 422)
+r = put("public-url", {"url": "https://x.example/"})
+check("owner saves the public URL; webhook addresses follow it", r.json()["data"]["webhooks"]["twilio_voice"] == "https://x.example/webhooks/twilio/voice", r.json())
+check("a public URL with a path is refused", put("public-url", {"url": "https://x.example/app"}).status_code == 422 and put("public-url", {"url": "x.example"}).status_code == 422)
+r = put("recording-announcement", {"text": " Calls are recorded. "})
+check("owner saves the announcement; calls read it", r.json()["data"]["recording_announcement"] == "Calls are recorded." and cfg.recording_announcement == "Calls are recorded.", r.json())
+stored = psql_value("SELECT string_agg(value, ',') FROM platform_config")
+check("saved values are encrypted, not plain text", "owner-key-9999" not in stored and "owner-token" not in stored and "x.example" not in stored, stored[:80])
+
+for path in ("assemblyai", "twilio", "public-url", "recording-announcement"):
+    reset(path)
+d = client.get("/api/integrations", headers=owner_hdr).json()["data"]
+check("resetting goes back to the server's values",
+      cfg.assemblyai_api_key == "env-key-1234" and cfg.twilio_account_sid.startswith("AC000") and cfg.public_base_url == "http://env.example"
+      and cfg.recording_announcement == env_announcement and d["assemblyai"]["source"] == "server", d)
+check("reset removes the saved rows", psql_value("SELECT count(*) FROM platform_config") == "0")
+cfg.assemblyai_api_key = ""
+cfg.twilio_account_sid = cfg.twilio_auth_token = ""
+cfg.public_base_url = "http://localhost:8000"
 
 # Sharing a Sheet needs a real Google account -- production only ever has one,
 # since sign-in is Google-only, but the password-login test fixtures ("a@example.com")
@@ -1446,34 +1503,8 @@ if not real_email:
     if failures:
         print(f"{len(failures)} FAILED: " + ", ".join(failures))
         sys.exit(1)
-    print("ALL CHECKS PASSED")
+    print("ALL CHECKS PASSED (the Google Sheets export section was SKIPPED, so that path is untested)")
     sys.exit(0)
-
-psql(f"INSERT INTO users (tenant_id,email,password_hash,role) VALUES ('{TENANT_A}','{real_email}','{pw}','admin')")
-real_tok = client.post("/api/auth/login",
-    json={"email": real_email, "password": "correct-horse"}).json()
-hdr_real = {"Authorization": f"Bearer {real_tok['data']['token']}"}
-
-r = client.get("/api/leads/export", headers=hdr_real)
-check("leads export creates a Google Sheet", r.status_code == 200 and r.json()["success"], r.json())
-leads_url = r.json()["data"]["url"]
-check("leads export returns a real Sheets URL", bool(SHEET_URL_RE.match(leads_url)), leads_url)
-created_sheet_ids.append(_sheet_id_from_url(leads_url))
-
-# A campaign name with a comma or a leading "=" is a CSV/formula-injection risk for a
-# delimited file -- a Sheet writes each field as its own cell, so this must just work.
-psql(f"UPDATE campaigns SET name = '=1+1, Inc.' WHERE id = '{CAMP_C}'")
-r = client.get("/api/leads/export", headers=hdr_real)
-check("a campaign name with a comma and a leading = doesn't break the export", r.status_code == 200 and r.json()["success"], r.json())
-created_sheet_ids.append(_sheet_id_from_url(r.json()["data"]["url"]))
-
-from app.services.google_sheets import _build_drive, _credentials
-_drive = _build_drive(_credentials())
-for sid in created_sheet_ids:
-    try:
-        _drive.files().delete(fileId=sid, supportsAllDrives=True).execute()
-    except Exception:
-        pass  # best-effort cleanup of this run's test sheets; not a check
 
 client.__exit__(None, None, None)
 

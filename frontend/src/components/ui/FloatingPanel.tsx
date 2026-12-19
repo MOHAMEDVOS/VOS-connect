@@ -9,22 +9,15 @@ const GAP = 6;
 const MARGIN = 8;
 const FLIP_BELOW_PX = 280;
 
-/** The pop-up under a dropdown or date button.
- *  Drawn on document.body with fixed position so a table, card or modal with
- *  overflow:hidden/scroll can never crop it (same reason the modals use a portal).
- *  Flips above the button when there is no room below, follows the button on scroll,
- *  and closes on a click outside. Escape is left to the caller so it can stop the key
- *  from also cancelling a form the dropdown sits in. */
+/** Pop-up under a button, drawn on document.body so overflow clipping cannot crop it. Escape is left to the caller. */
 export function FloatingPanel({
-  anchor, open, onClose, width, minWidth = 0, align = "left", onKeyDown, className = "", children,
+  anchor, open, onClose, width, minWidth = 0, onKeyDown, className = "", children,
 }: {
   anchor: RefObject<HTMLElement | null>;
   open: boolean;
   onClose: () => void;
-  /** Fixed width in px; default is the button's width. */
   width?: number;
   minWidth?: number;
-  align?: "left" | "right";
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   className?: string;
   children: ReactNode;
@@ -37,8 +30,7 @@ export function FloatingPanel({
     if (!a) return;
     const r = a.getBoundingClientRect();
     const w = width ?? Math.max(r.width, minWidth);
-    const wanted = align === "right" ? r.right - w : r.left;
-    const left = Math.min(Math.max(wanted, MARGIN), Math.max(MARGIN, window.innerWidth - w - MARGIN));
+    const left = Math.min(Math.max(r.left, MARGIN), Math.max(MARGIN, window.innerWidth - w - MARGIN));
     const below = window.innerHeight - r.bottom - GAP - MARGIN;
     const above = r.top - GAP - MARGIN;
     const up = below < FLIP_BELOW_PX && above > below;
@@ -47,7 +39,7 @@ export function FloatingPanel({
         ? { left, width: w, bottom: window.innerHeight - r.top + GAP, maxHeight: above }
         : { left, width: w, top: r.bottom + GAP, maxHeight: below },
     );
-  }, [anchor, width, minWidth, align]);
+  }, [anchor, width, minWidth]);
 
   useLayoutEffect(() => {
     if (open) place();
@@ -73,7 +65,7 @@ export function FloatingPanel({
     };
   }, [open, place, onClose, anchor]);
 
-  // Focus the search box, else the panel, so arrow keys and Escape work at once.
+  // Focus the search box, else the panel, so keys work at once.
   const placed = Boolean(style);
   useEffect(() => {
     if (!open || !placed) return;

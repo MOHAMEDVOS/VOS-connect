@@ -1,14 +1,18 @@
 import { useMemo } from "react";
-import { BUILTIN_STATUSES, api, type CustomStatus } from "../api";
+import { api, type CustomStatus } from "../api";
+import { BUILTIN_STATUSES } from "../lib/statusStyle";
 import { useLoad } from "./useLoad";
 
+/** `custom` is for looking up color/label: the tenant's own statuses plus their edits to the built-in ones. `names` is what to list. */
 export type Statuses = { custom: CustomStatus[]; names: string[] };
 
-/** Every status a lead can have: the built-ins, then this tenant's own (Settings → Statuses). */
+/** Built-in statuses, then this tenant's own (Settings → Statuses). */
 export function useStatuses(): Statuses {
   const { data } = useLoad(() => api.leadStatuses(), []);
+  const { data: builtin } = useLoad(() => api.builtinStatuses(), []);
   return useMemo(() => {
-    const custom = data ?? [];
-    return { custom, names: [...BUILTIN_STATUSES, ...custom.map((s) => s.name)] };
-  }, [data]);
+    const own = data ?? [];
+    const edited = (builtin ?? []).map((b) => ({ id: b.key, name: b.key, color: b.color, description: b.description, label: b.label }));
+    return { custom: [...own, ...edited], names: [...BUILTIN_STATUSES, ...own.map((s) => s.name)] };
+  }, [data, builtin]);
 }

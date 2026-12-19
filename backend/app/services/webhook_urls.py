@@ -1,4 +1,4 @@
-"""Where Twilio calls us back. The webhook routes and everything that hands Twilio one of these read them here."""
+"""Webhook paths, shared by the routes and by everything that gives Twilio a URL."""
 
 from app.config import get_settings
 
@@ -10,5 +10,5 @@ SMS = "/webhooks/twilio/sms"
 
 
 def webhook_url(path: str) -> str:
-    """Absolute URL for a path on this server -- what a carrier calls back to."""
+    """Absolute URL a carrier calls back to."""
     return get_settings().public_base_url.rstrip("/") + path

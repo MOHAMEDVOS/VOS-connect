@@ -7,8 +7,6 @@ const CHART_H = 88;
 
 type Bar = { key: string; title: string; value: number; axis: string };
 
-/** Vertical bars on one shared scale. The tallest bar is the accent colour and carries
- *  its number; the rest are muted so the peak is the first thing the eye lands on. */
 function BarChart({ bars, ariaLabel }: { bars: Bar[]; ariaLabel: string }) {
   const max = Math.max(...bars.map((b) => b.value), 1);
   const peak = bars.reduce((a, b) => (b.value > a.value ? b : a)).key;
@@ -50,7 +48,6 @@ function Peak({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** When contacts come in: the busiest hour and weekday up top, then both distributions. */
 export default function BusiestTimes({ data }: { data: Busiest }) {
   const top = <T extends { contacts: number }>(rows: T[]) =>
     rows.reduce((a, b) => (b.contacts > a.contacts ? b : a));

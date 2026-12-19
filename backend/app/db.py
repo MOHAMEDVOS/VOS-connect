@@ -64,7 +64,7 @@ def get_pool() -> asyncpg.Pool:
 
 
 async def set_tenant(conn: asyncpg.Connection, tenant_id: UUID) -> None:
-    """Scope this connection's remaining queries, this transaction only (SET LOCAL)."""
+    """Scope this transaction to one tenant (SET LOCAL, so it cannot leak)."""
     await conn.execute("SELECT set_config('app.tenant_id', $1, true)", str(tenant_id))
 
 
@@ -84,19 +84,21 @@ async def tenant_timezone(conn: asyncpg.Connection, tenant_id: UUID) -> str:
 
 @contextlib.asynccontextmanager
 async def unscoped_tx() -> AsyncIterator[asyncpg.Connection]:
-    """Transaction with no tenant scope, for login and webhook resolution.
-
-    RLS still applies -- use only for `tenants` and the SECURITY DEFINER resolver.
-    """
+    """No tenant scope, for login and webhook lookups. RLS still applies."""
     async with get_pool().acquire() as conn:
         async with conn.transaction():
             yield conn
 
 
-def build_set_clause(fields: dict) -> str:
-    """'col1 = $2, col2 = $3, ...' for an UPDATE whose WHERE id uses $1.
+async def fetch_page(tenant_id: UUID, head: str, filters, tail: str, limit: int, offset: int = 0):
+    """head, the filters' WHERE clause, then tail (GROUP BY / ORDER BY), paged with LIMIT and OFFSET."""
+    clause, args = filters.sql()
+    args += [limit, offset]
+    sql = f"{head} {clause} {tail} LIMIT ${len(args) - 1} OFFSET ${len(args)}"
+    async with tenant_tx(tenant_id) as conn:
+        return await conn.fetch(sql, *args)
 
-    Field names come from a Pydantic model's own keys, not request-supplied
-    strings, so this is safe without allowlisting.
-    """
+
+def build_set_clause(fields: dict) -> str:
+    """'col1 = $2, col2 = $3' for an UPDATE whose WHERE id uses $1; keys come from Pydantic models, so no allowlist."""
     return ", ".join(f"{k} = ${i + 2}" for i, k in enumerate(fields))

@@ -9,9 +9,13 @@ from app.services import twilio_client
 log = logging.getLogger(__name__)
 
 
+async def recording_url(conn, contact_id: UUID) -> str | None:
+    """The carrier URL of a call's recording, or None when the call has none."""
+    return await conn.fetchval("SELECT recording_url FROM contacts WHERE id = $1 AND kind = 'call'", contact_id)
+
+
 async def load_audio(tenant_id: UUID, contact_id: UUID, recording_url: str) -> bytes | None:
-    """The stored copy if we have one; otherwise fetch from Twilio and keep it.
-    None when Twilio refuses. Network errors propagate to the caller."""
+    """The stored copy, or fetched from Twilio once and kept. None when Twilio refuses; network errors propagate."""
     async with tenant_tx(tenant_id) as conn:
         audio = await conn.fetchval("SELECT audio FROM call_audio WHERE contact_id = $1", contact_id)
     if audio is not None:

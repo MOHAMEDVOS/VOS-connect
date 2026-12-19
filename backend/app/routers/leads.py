@@ -3,17 +3,18 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.db import tenant_tx
+from app.db import fetch_page, tenant_tx
 from app.models.schemas import BulkDeleteRequest, LeadStatusUpdate, NoteCreate
-from app.models.statuses import BUILTIN_STATUSES, NEW
-from app.services.phone import phone_search_clause
-from app.services.auth_dep import CurrentUser, current_user, require_admin
+from app.models.statuses import NEW
+from app.services.lead_status import builtin_status, lock_lead, write_status
+from app.services.filters import Where
+from app.services.auth_dep import CurrentUser, current_user, is_admin, require_admin
 from app.services.google_sheets import EXPORT_ROW_LIMIT, Column, create_formatted_sheet
-from app.services.responses import audio_url, deleted_and_skipped, ok
+from app.services.responses import deleted_and_skipped, ok, with_audio_url
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
-# Quiet for 3 days after a new inquiry, or the last call went unanswered. Computed, never set by hand.
+# computed: new and quiet for 3 days, or the last call went unanswered
 NEEDS_ATTENTION_SQL = (
     f"COALESCE((l.status = '{NEW}' AND l.last_contact_at < now() - interval '3 days') "
     "OR (lc.kind = 'call' AND lc.was_answered = false), false)"
@@ -40,29 +41,17 @@ class LeadFilters:
         self.needs_attention, self.q = needs_attention, q
 
     def sql(self) -> tuple[str, list]:
-        """(WHERE clause, its arguments)."""
-        args: list = []
-        where = []
-        if self.campaign_id:
-            args.append(self.campaign_id)
-            where.append(f"l.campaign_id = ${len(args)}")
-        if self.lead_status:
-            args.append(self.lead_status)
-            where.append(f"l.status = ${len(args)}")
+        w = Where()
+        w.equals("l.campaign_id", self.campaign_id)
+        w.equals("l.status", self.lead_status)
         if self.needs_attention is not None:
-            args.append(self.needs_attention)
-            where.append(f"({NEEDS_ATTENTION_SQL}) = ${len(args)}")
-        if search := phone_search_clause(self.q, args, "l.phone_e164"):
-            where.append(search)
-        return (f"WHERE {' AND '.join(where)}" if where else ""), args
+            w.add(f"({NEEDS_ATTENTION_SQL}) = {{p}}", self.needs_attention)
+        w.phone(self.q, "l.phone_e164")
+        return w.sql()
 
 
 async def _fetch(tenant_id: UUID, filters: LeadFilters, limit: int, offset: int = 0):
-    clause, args = filters.sql()
-    args.extend([limit, offset])
-    async with tenant_tx(tenant_id) as conn:
-        return await conn.fetch(
-            f"""
+    return await fetch_page(tenant_id, f"""
             SELECT l.id, l.campaign_id, c.name AS campaign_name, l.phone_e164,
                    l.first_contact_at, l.last_contact_at, l.status, l.status_note,
                    count(ct.id)                                        AS contact_count,
@@ -76,13 +65,10 @@ async def _fetch(tenant_id: UUID, filters: LeadFilters, limit: int, offset: int 
                 SELECT kind, was_answered FROM contacts
                 WHERE lead_id = l.id ORDER BY occurred_at DESC LIMIT 1
             ) lc ON true
-            {clause}
+            """, filters, f"""
             GROUP BY l.id, c.name, lc.kind, lc.was_answered
             ORDER BY {NEEDS_ATTENTION_SQL} DESC, l.last_contact_at DESC
-            LIMIT ${len(args) - 1} OFFSET ${len(args)}
-            """,
-            *args,
-        )
+            """, limit, offset)
 
 
 @router.get("")
@@ -111,7 +97,7 @@ async def export_leads(user: CurrentUser = Depends(current_user), filters: LeadF
          r["call_count"], r["sms_count"], r["needs_attention"]]
         for r in rows
     ]
-    # Everyone on the team gets every export, whoever made it.
+    # every export goes to the whole active team
     async with tenant_tx(user.tenant_id) as conn:
         team = [r["email"] for r in await conn.fetch("SELECT email::text AS email FROM users WHERE is_active")]
     url = await asyncio.to_thread(create_formatted_sheet, "Leads", columns, data_rows, user.email, team)
@@ -153,8 +139,7 @@ async def get_lead(lead_id: UUID, user: CurrentUser = Depends(current_user)):
     return ok({
         **dict(lead),
         "contacts": [
-            dict(c) | ({"audio_url": audio_url(c["id"])} if c["recording_url"] else {})
-            for c in contacts
+            with_audio_url(dict(c)) for c in contacts
         ],
         "status_history": [dict(h) for h in history],
     })
@@ -166,43 +151,23 @@ async def update_status(
     payload: LeadStatusUpdate,
     user: CurrentUser = Depends(current_user),
 ):
-    """Move a lead through the funnel and record who did it.
-
-    The status change and its audit event are written in one transaction, so
-    the history can never disagree with the current status.
-    """
+    """Move a lead through the funnel; the change and its audit event commit together."""
     async with tenant_tx(user.tenant_id) as conn:
-        previous = await conn.fetchval(
-            "SELECT status FROM leads WHERE id = $1 FOR UPDATE", lead_id
-        )
-        if previous is None:
+        locked = await lock_lead(conn, lead_id)
+        if locked is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead not found")
 
-        new_status = payload.status
-        if new_status not in BUILTIN_STATUSES:
-            canonical = await conn.fetchval(
-                "SELECT name::text FROM lead_statuses WHERE name = $1", new_status
+        new_status = builtin_status(payload.status)
+        if new_status is None:
+            new_status = await conn.fetchval(
+                "SELECT name::text FROM lead_statuses WHERE name = $1", payload.status
             )
-            if canonical is None:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, f'Unknown status "{new_status}"')
-            new_status = canonical
+            if new_status is None:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, f'Unknown status "{payload.status}"')
 
-        row = await conn.fetchrow(
-            """
-            UPDATE leads SET status = $2, status_note = $3,
-                             status_updated_at = now(), status_updated_by = $4
-            WHERE id = $1
-            RETURNING id, status, status_note, status_updated_at
-            """,
-            lead_id, new_status, payload.note, user.id,
-        )
-        await conn.execute(
-            """
-            INSERT INTO lead_status_events (tenant_id, lead_id, from_status,
-                                            to_status, note, changed_by, changed_at)
-            VALUES ($1,$2,$3,$4,$5,$6, clock_timestamp())
-            """,
-            user.tenant_id, lead_id, previous, new_status, payload.note, user.id,
+        row = await write_status(
+            conn, user.tenant_id, lead_id, locked["status"], new_status,
+            actor_id=user.id, note=payload.note,
         )
     return ok(dict(row))
 
@@ -217,7 +182,7 @@ async def list_notes(lead_id: UUID, user: CurrentUser = Depends(current_user)):
 @router.post("/{lead_id}/notes", status_code=status.HTTP_201_CREATED)
 async def add_note(lead_id: UUID, payload: NoteCreate, user: CurrentUser = Depends(current_user)):
     async with tenant_tx(user.tenant_id) as conn:
-        # Foreign keys bypass row-level security, so check the lead is visible to this tenant.
+        # foreign keys bypass row-level security, so check the lead belongs to this tenant
         if not await conn.fetchval("SELECT 1 FROM leads WHERE id = $1", lead_id):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead not found")
         note_id = await conn.fetchval(
@@ -237,7 +202,7 @@ async def delete_note(lead_id: UUID, note_id: UUID, user: CurrentUser = Depends(
         )
         if note is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Note not found")
-        if note["author_id"] != user.id and user.role not in ("owner", "admin"):
+        if note["author_id"] != user.id and not is_admin(user):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the author or an admin can delete this note")
         await conn.execute("DELETE FROM lead_notes WHERE id = $1", note_id)
     return ok({"id": note_id})
@@ -245,8 +210,7 @@ async def delete_note(lead_id: UUID, note_id: UUID, user: CurrentUser = Depends(
 
 @router.post("/bulk-delete")
 async def bulk_delete(payload: BulkDeleteRequest, user: CurrentUser = Depends(require_admin)):
-    """Hard delete. Cascades to that lead's contacts and status history --
-    this removes the call/text record entirely, not just the lead row."""
+    """Hard delete: cascades to the lead's calls, texts and status history."""
     async with tenant_tx(user.tenant_id) as conn:
         deleted = await conn.fetch(
             "DELETE FROM leads WHERE id = ANY($1::uuid[]) RETURNING id", payload.ids

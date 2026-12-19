@@ -1,10 +1,10 @@
 import { api } from "../api";
 import { useLoad } from "../hooks/useLoad";
 import { useAudioElement } from "../lib/audioRegistry";
-import { ErrorNote, Spinner } from "./ui";
+import { ErrorNote } from "./ui/Notes";
+import { Spinner } from "./ui/Spinner";
 import TranscriptBox from "./TranscriptBox";
 
-/** The full transcript text, with the word being spoken followed in the call's player. */
 export default function TranscriptText({
   contactId,
   audioUrl,

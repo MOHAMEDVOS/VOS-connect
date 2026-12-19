@@ -1,6 +1,4 @@
-/** "Export to Google Sheets" in Sheets green, with a small spreadsheet-page icon.
- *  Drawn inline (no brand icon set is installed); white page, green grid, so it
- *  reads on the green button in light and dark mode. */
+/** Icon is drawn inline: no brand icon package is installed. */
 export default function SheetsExportButton({
   onClick,
   exporting,

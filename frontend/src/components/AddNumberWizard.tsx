@@ -1,15 +1,12 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { api, errorMessage, type AvailableNumber, type CampaignStat } from "../api";
-import { ErrorNote, fmtPhone } from "./ui";
+import { ErrorNote } from "./ui/Notes";
+import { BTN, INPUT } from "./ui/styles";
+import { fmtPhone } from "../lib/format";
 import Select from "./ui/Select";
 
-/** Three steps: pick the campaign, pick the
- *  number, set where calls go and how they are handled.
- *
- *  Buying also configures the number's webhooks on Twilio, so there is nothing
- *  to paste into their console afterwards -- the number works on the next call.
- */
+/** Buying also configures the number's Twilio webhooks, so nothing needs pasting into Twilio. */
 export default function AddNumberWizard({
   campaigns,
   onClose,
@@ -72,10 +69,9 @@ export default function AddNumberWizard({
     }
   }
 
-  const input =
-    "w-full rounded-lg border border-b-subtle px-3 py-2 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]";
+  const input = `${INPUT} w-full`;
 
-  // Portal: a fixed overlay inside the animated page wrapper gets cropped.
+  // Portal: an overlay inside the animated page wrapper gets cropped.
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-surface-page/80 backdrop-blur-sm p-6">
       <div className="w-full max-w-lg rounded-xl bg-surface-card shadow-card">
@@ -94,7 +90,7 @@ export default function AddNumberWizard({
                 step === i + 1
                   ? "bg-accent text-[var(--t-on-primary)]"
                   : step > i + 1
-                    ? "bg-accent-muted text-brand-700"
+                    ? "bg-accent-muted"
                     : "text-t-muted"
               }`}
             >
@@ -138,7 +134,7 @@ export default function AddNumberWizard({
                 <button
                   onClick={search}
                   disabled={busy}
-                  className="shrink-0 bg-accent text-[var(--t-on-primary)] shadow-[var(--shadow-accent)] hover:bg-[var(--accent-hover)] rounded-md px-4 py-2 text-[10px] font-medium disabled:opacity-60"
+                  className={`${BTN} shrink-0`}
                 >
                   {busy ? "Searching…" : "Search"}
                 </button>
@@ -149,7 +145,7 @@ export default function AddNumberWizard({
               </p>
 
               {results && (
-                <ul className="mt-4 max-h-56 divide-y divide-line overflow-y-auto rounded-lg border border-b-subtle">
+                <ul className="mt-4 max-h-56 divide-y overflow-y-auto rounded-lg border border-b-subtle">
                   {results.length === 0 && (
                     <li className="p-3 text-sm text-t-muted">
                       No numbers available in that area code. Try another.
@@ -215,7 +211,7 @@ export default function AddNumberWizard({
                   setManualEntry(false);
                 }}
                 disabled={!manualPhone.trim()}
-                className="mt-4 bg-accent text-[var(--t-on-primary)] shadow-[var(--shadow-accent)] hover:bg-[var(--accent-hover)] rounded-md px-4 py-2 text-[10px] font-medium disabled:opacity-40"
+                className={`${BTN} mt-4`}
               >
                 Use this number
               </button>
@@ -318,7 +314,7 @@ export default function AddNumberWizard({
             <button
               onClick={() => setStep(step + 1)}
               disabled={(step === 1 && !campaignId) || (step === 2 && !picked)}
-              className="bg-accent text-[var(--t-on-primary)] shadow-[var(--shadow-accent)] hover:bg-[var(--accent-hover)] rounded-md px-4 py-2 text-[10px] font-medium disabled:opacity-40"
+              className={BTN}
             >
               Continue
             </button>
@@ -326,7 +322,7 @@ export default function AddNumberWizard({
             <button
               onClick={buy}
               disabled={busy || !destination.trim()}
-              className="bg-accent text-[var(--t-on-primary)] shadow-[var(--shadow-accent)] hover:bg-[var(--accent-hover)] rounded-md px-4 py-2 text-[10px] font-medium disabled:opacity-40"
+              className={BTN}
             >
               {busy
                 ? alreadyOwned ? "Adding…" : "Buying…"

@@ -54,10 +54,8 @@ This project is React 18; vos-tool is React 19.
 - `animejs@4.4.1` — matches vos-tool exactly.
 
 ### Login page
-Background is an HLS video streamed from **vos-tool's own Mux account**
-(`stream.mux.com/tLkHO1qZ...`). It is a shared external asset: it costs that
-account bandwidth and will break if the asset is deleted. Swap it for an owned
-asset before this goes in front of customers.
+Background is our own file, `frontend/public/video/blue-light-tunnel.mp4`; it does not
+autoplay under `prefers-reduced-motion`.
 
 The entrance is an anime.js timeline and every element starts at `opacity: 0`,
 so a `reveal()` failsafe force-shows the card after 3s and on

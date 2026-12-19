@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Phone, Megaphone, Tag, Users, Plug, Clock } from "lucide-react";
 import { useAuth } from "../auth";
+import { PAGE_TITLE } from "../components/ui/styles";
 import CampaignsTab from "./settings/CampaignsTab";
 import GeneralTab from "./settings/GeneralTab";
 import IntegrationsTab from "./settings/IntegrationsTab";
@@ -21,16 +22,15 @@ const TABS: { key: Tab; label: string; icon: ReactNode; ownerOnly?: boolean }[] 
 ];
 
 export default function Settings() {
-  const { user } = useAuth();
+  const { user, canEdit } = useAuth();
+  // The server also enforces owner-only (403); this only hides the tabs.
   const isOwner = !!user?.is_owner;
   const [tab, setTab] = useState<Tab>("numbers");
-  // The server enforces this too (403); this only hides buttons that would fail.
-  const canEdit = user?.role !== "member";
 
   return (
     <div className="flex flex-col">
       <div className="flex flex-col gap-1.5">
-        <h1 className="text-[42px] font-light tracking-[0.05em] text-t-primary leading-none">Settings</h1>
+        <h1 className={PAGE_TITLE}>Settings</h1>
         <p className="text-[14px] text-t-secondary">
           Tracking numbers, campaigns, and who can see them.
         </p>
