@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { api, errorMessage, type LeadStatus } from "../api";
+import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import CallRow, { CallTable } from "../components/CallRow";
 import { useBulkDelete } from "../hooks/useBulkDelete";
@@ -15,7 +15,7 @@ import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../component
 import SearchInput from "../components/ui/SearchInput";
 import Select from "../components/ui/Select";
 import SheetsExportButton from "../components/ui/SheetsExportButton";
-import StatusPicker from "../components/ui/StatusPicker";
+import StatusPicker from "../components/StatusPicker";
 import { Card } from "../components/ui/Card";
 import { Empty } from "../components/ui/Empty";
 import { ErrorNote, SuccessNote } from "../components/ui/Notes";
@@ -68,7 +68,7 @@ export default function Recordings() {
     setMutationError
   );
 
-  async function changeStatus(leadId: string, newStatus: LeadStatus) {
+  async function changeStatus(leadId: string, newStatus: string) {
     try {
       await api.setLeadStatus(leadId, newStatus);
       setData((prev) => prev?.map((r) => (r.lead_id === leadId ? { ...r, lead_status: newStatus } : r)) ?? prev);
@@ -92,7 +92,7 @@ export default function Recordings() {
             className="w-44"
             options={[{ value: "", label: "All campaigns" }, ...campaigns.map((c) => ({ value: c.id, label: c.name }))]}
           />
-          <StatusPicker value={status} statuses={statuses} allLabel="All statuses" onChange={setStatus} className="w-44" />
+          <StatusPicker value={status} statuses={statuses} allLabel="All statuses" ariaLabel="Filter by status" onChange={setStatus} className="w-44" />
           <Select
             value={kind}
             onChange={setKind}
@@ -109,7 +109,7 @@ export default function Recordings() {
         </div>
 
         <div className="flex items-center gap-3">
-          <SheetsExportButton onClick={sheet.run} exporting={sheet.exporting} />
+          <SheetsExportButton onClick={sheet.run} exporting={sheet.exporting} label="Export to Google Sheets" />
           {rows && <span className="tabular text-[13px] text-t-secondary">{rows.length} {rows.length === 1 ? "item" : "items"}</span>}
           <BulkActionBar
             count={selected.size}

@@ -3,6 +3,8 @@
 from fastapi import APIRouter
 
 from app.config import get_settings
+from app.models.intents import INTENT_LABELS
+from app.models.statuses import STATUS_COLORS
 from app.services.responses import ok
 
 router = APIRouter(prefix="/api/public", tags=["public"])
@@ -14,4 +16,6 @@ async def public_config():
     return ok({
         "google_client_id": settings.google_client_id,
         "password_login_enabled": settings.allow_password_login,
+        "status_colors": list(STATUS_COLORS),
+        "intent_labels": INTENT_LABELS,
     })

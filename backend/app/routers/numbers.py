@@ -65,19 +65,19 @@ async def purchase(
     try:
         async with tenant_tx(user.tenant_id) as conn:
             row = await conn.fetchrow(
-                f"""
+                """
                 INSERT INTO tracking_numbers (
                     tenant_id, campaign_id, name, phone_e164, destination_e164,
                     provider, provider_number_id, whisper_message, record_calls, forward_sms
                 )
-                VALUES ($1,$2,$3,$4,$5,'{twilio_client.PROVIDER}',$6,$7,$8,$9)
+                VALUES ($1,$2,$3,$4,$5,$10,$6,$7,$8,$9)
                 RETURNING id, name, phone_e164, destination_e164, provider,
                           is_active, whisper_message, record_calls, forward_sms
                 """,
                 user.tenant_id, payload.campaign_id, label,
                 payload.phone_e164, payload.destination_e164,
                 provider_number_id, payload.whisper_message,
-                payload.record_calls, payload.forward_sms,
+                payload.record_calls, payload.forward_sms, twilio_client.PROVIDER,
             )
     except Exception:
         # release only what this call bought; a number that was already ours stays

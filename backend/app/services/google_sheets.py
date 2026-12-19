@@ -9,7 +9,7 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 
 from app.config import get_settings
-from app.models.statuses import INTERESTED, NEW, NOT_INTERESTED
+from app.models.statuses import GREEN, RED, SLATE
 from app.services.phone import display_phone
 
 log = logging.getLogger(__name__)
@@ -25,16 +25,16 @@ _NAVY = {"red": 0.090, "green": 0.161, "blue": 0.263}
 _WHITE = {"red": 1, "green": 1, "blue": 1}
 _PALE_BLUE = {"red": 0.906, "green": 0.929, "blue": 0.953}
 
-# (background, text) per status; a tenant's custom status uses _STATUS_DEFAULT
-_RED = ({"red": 0.980, "green": 0.827, "blue": 0.823}, {"red": 0.635, "green": 0.122, "blue": 0.122})
-_STATUS_COLORS = {
-    INTERESTED: ({"red": 0.816, "green": 0.925, "blue": 0.843}, {"red": 0.102, "green": 0.408, "blue": 0.165}),
-    NOT_INTERESTED: _RED,
-    NEW:        ({"red": 0.816, "green": 0.878, "blue": 0.973}, {"red": 0.102, "green": 0.282, "blue": 0.573}),
-}
-_STATUS_DEFAULT = ({"red": 0.918, "green": 0.902, "blue": 0.973}, {"red": 0.329, "green": 0.235, "blue": 0.573})
-_FLAG_YES = _RED
-_FLAG_NO = ({"red": 0.906, "green": 0.953, "blue": 0.918}, {"red": 0.188, "green": 0.467, "blue": 0.251})
+def _tint(hex_color: str) -> tuple[dict, dict]:
+    """(pale background, dark text) for a status colour, so the cell stays readable."""
+    r, g, b = (int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    return ({"red": 0.8 + 0.2 * r, "green": 0.8 + 0.2 * g, "blue": 0.8 + 0.2 * b},
+            {"red": 0.7 * r, "green": 0.7 * g, "blue": 0.7 * b})
+
+
+_STATUS_DEFAULT = _tint(SLATE)
+_FLAG_YES = _tint(RED)
+_FLAG_NO = _tint(GREEN)
 
 _SHEETS_EPOCH = datetime(1899, 12, 30)
 
@@ -97,9 +97,11 @@ def _cell_value(value: Any, kind: str) -> Any:
 
 def create_formatted_sheet(
     name: str, columns: list[Column], rows: list[list[Any]], share_with_email: str,
-    team_emails: list[str] = (),
+    team_emails: list[str] = (), status_colors: dict[str, str] | None = None,
 ) -> str:
-    """Create and format the Sheet, share it with the exporter and team_emails, and return its URL."""
+    """Create and format the Sheet, share it with the exporter and team_emails, and return its URL.
+    status_colors maps a lowercase status name to its hex colour; unknown names get the neutral tint."""
+    status_tints = {name.lower(): _tint(color) for name, color in (status_colors or {}).items()}
     settings = get_settings()
     creds = _credentials()
     drive = _build_drive(creds)
@@ -177,7 +179,7 @@ def create_formatted_sheet(
                 for row_i, row in enumerate(rows):
                     raw = row[col_i]
                     if col.kind == "status":
-                        bg, fg = _STATUS_COLORS.get(str(raw).lower(), _STATUS_DEFAULT)
+                        bg, fg = status_tints.get(str(raw).lower(), _STATUS_DEFAULT)
                     else:   # a set flag is bad news, e.g. Needs Attention
                         bg, fg = _FLAG_YES if raw else _FLAG_NO
                     sheet_row = first_data_row + row_i

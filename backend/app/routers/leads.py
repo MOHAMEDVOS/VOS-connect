@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.db import fetch_page, tenant_tx
 from app.models.schemas import BulkDeleteRequest, LeadStatusUpdate, NoteCreate
 from app.models.statuses import NEW
-from app.services.lead_status import builtin_status, lock_lead, write_status
+from app.services.lead_status import builtin_status, lock_lead, status_colors, write_status
 from app.services.filters import Where
 from app.services.auth_dep import CurrentUser, current_user, is_admin, require_admin
 from app.services.google_sheets import EXPORT_ROW_LIMIT, Column, create_formatted_sheet
@@ -100,8 +100,11 @@ async def export_leads(user: CurrentUser = Depends(current_user), filters: LeadF
     # every export goes to the whole active team
     async with tenant_tx(user.tenant_id) as conn:
         team = [r["email"] for r in await conn.fetch("SELECT email::text AS email FROM users WHERE is_active")]
-    url = await asyncio.to_thread(create_formatted_sheet, "Leads", columns, data_rows, user.email, team)
-    return ok({"url": url, "truncated": truncated})
+        colors = await status_colors(conn)
+    url = await asyncio.to_thread(
+        create_formatted_sheet, "Leads", columns, data_rows, user.email, team, status_colors=colors,
+    )
+    return ok({"url": url, "truncated": truncated, "row_limit": EXPORT_ROW_LIMIT})
 
 
 @router.get("/{lead_id}")

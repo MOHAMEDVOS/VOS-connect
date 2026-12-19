@@ -8,8 +8,9 @@ from app.db import tenant_tx
 from app.services import transcription
 from app.services.auth_dep import CurrentUser, current_user, require_admin
 from app.services.responses import ok
+from app.services.route_paths import RECORDINGS_PREFIX
 
-router = APIRouter(prefix="/api/recordings", tags=["transcripts"])
+router = APIRouter(prefix=RECORDINGS_PREFIX, tags=["transcripts"])
 
 
 @router.post("/{contact_id}/transcribe")

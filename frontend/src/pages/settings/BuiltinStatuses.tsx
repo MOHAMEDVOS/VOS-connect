@@ -7,10 +7,12 @@ import { Spinner } from "../../components/ui/Spinner";
 import { Td, Th } from "../../components/ui/Table";
 import { BTN, INPUT } from "../../components/ui/styles";
 import ColorSwatches from "../../components/ui/ColorSwatches";
+import { usePublicConfig } from "../../hooks/usePublicConfig";
 
 /** The five built-in statuses. The key is fixed (rates and leads depend on it); label, color and AI hint are editable. */
 export default function BuiltinStatuses({ canEdit }: { canEdit: boolean }) {
   const { data: rows, error: loadError, reload } = useLoad(() => api.builtinStatuses(), []);
+  const palette = usePublicConfig()?.status_colors ?? [];
   const [draft, setDraft] = useState<BuiltinStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const message = loadError || error;
@@ -60,7 +62,7 @@ export default function BuiltinStatuses({ canEdit }: { canEdit: boolean }) {
                         <input maxLength={200} value={draft.description ?? ""} aria-label="When the AI picks it"
                           onChange={(e) => setDraft({ ...draft, description: e.target.value })} className={`${INPUT} min-w-[260px] flex-1`} />
                       )}
-                      <ColorSwatches value={draft.color} onChange={(color) => setDraft({ ...draft, color })} />
+                      <ColorSwatches colors={palette} value={draft.color} onChange={(color) => setDraft({ ...draft, color })} />
                       <button type="submit" className={BTN}>Save</button>
                       <button type="button" onClick={() => setDraft(null)} className="text-sm text-t-muted hover:underline">Cancel</button>
                     </form>

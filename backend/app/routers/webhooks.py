@@ -28,6 +28,21 @@ def _parse_int(value: str | None) -> int | None:
     return int(value) if value and value.isdigit() else None
 
 
+async def _record_contact(tracking: str, homeowner: str, event_id: str, kind: str, **details) -> ingest.TrackingTarget:
+    """Attribute the contact to its campaign and store it. Raises UnknownTrackingNumber for numbers we don't own."""
+    target = await ingest.resolve_target(tracking)
+    await ingest.record_contact(
+        target=target,
+        homeowner_e164=homeowner,
+        kind=kind,
+        occurred_at=datetime.now(UTC),
+        provider_event_id=event_id,
+        provider=PROVIDER,
+        **details,
+    )
+    return target
+
+
 async def twilio_form(request: Request) -> dict[str, str]:
     """Verify the Twilio signature and return the form; every webhook depends on it."""
     form = {k: str(v) for k, v in (await request.form()).items()}
@@ -49,15 +64,7 @@ async def twilio_voice(form: dict[str, str] = Depends(twilio_form)) -> Response:
     call_sid = form.get("CallSid", "")
 
     try:
-        target = await ingest.resolve_target(tracking)
-        await ingest.record_contact(
-            target=target,
-            homeowner_e164=homeowner,
-            kind="call",
-            occurred_at=datetime.now(UTC),
-            provider_event_id=call_sid,
-            provider=PROVIDER,
-        )
+        target = await _record_contact(tracking, homeowner, call_sid, "call")
     except ingest.UnknownTrackingNumber as exc:
         # Not ours, or no campaign to credit: the caller hears "not in service".
         log.error("unattributed inbound call to %s: %s", tracking, exc)
@@ -112,16 +119,9 @@ async def twilio_voice_status(form: dict[str, str] = Depends(twilio_form)) -> Re
     duration = form.get("DialCallDuration") or form.get("CallDuration")
 
     try:
-        target = await ingest.resolve_target(to_e164(form.get("To")))
-        await ingest.record_contact(
-            target=target,
-            homeowner_e164=to_e164(form.get("From")),
-            kind="call",
-            occurred_at=datetime.now(UTC),
-            provider_event_id=call_sid,
-            provider=PROVIDER,
-            duration_seconds=_parse_int(duration),
-            was_answered=(status == "completed"),
+        await _record_contact(
+            to_e164(form.get("To")), to_e164(form.get("From")), call_sid, "call",
+            duration_seconds=_parse_int(duration), was_answered=(status == "completed"),
         )
     except ingest.UnknownTrackingNumber as exc:
         log.error("status callback for unattributed call %s: %s", call_sid, exc)
@@ -168,16 +168,7 @@ async def twilio_sms(form: dict[str, str] = Depends(twilio_form)) -> Response:
     message_sid = form.get("MessageSid") or form.get("SmsSid", "")
 
     try:
-        target = await ingest.resolve_target(tracking)
-        await ingest.record_contact(
-            target=target,
-            homeowner_e164=homeowner,
-            kind="sms",
-            occurred_at=datetime.now(UTC),
-            provider_event_id=message_sid,
-            provider=PROVIDER,
-            body=body,
-        )
+        target = await _record_contact(tracking, homeowner, message_sid, "sms", body=body)
     except ingest.UnknownTrackingNumber as exc:
         log.error("unattributed inbound sms to %s: %s", tracking, exc)
         return _twiml()

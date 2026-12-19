@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorMessage, type TranscriptInfo } from "../api";
-import { canStartTranscript } from "../lib/transcript";
+import { canStartTranscript, isProcessing } from "../lib/transcript";
 
 export type TranscriptState = ReturnType<typeof useTranscriptState>;
 
@@ -9,7 +9,7 @@ export function useTranscriptState(contactId: string, initial: TranscriptInfo | 
   const [info, setInfo] = useState<TranscriptInfo | null>(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const processing = info?.status === "processing";
+  const processing = isProcessing(info);
 
   useEffect(() => {
     if (!processing) return;

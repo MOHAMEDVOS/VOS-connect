@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { type LeadStatus, api, errorMessage } from "../api";
+import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { useLoad } from "../hooks/useLoad";
 import { useStatuses } from "../hooks/useStatuses";
@@ -56,7 +56,7 @@ export default function LeadDetail() {
     }
   }
 
-  async function setStatus(status: LeadStatus) {
+  async function setStatus(status: string) {
     if (!id || !lead || status === lead.status) return;
     setSaving(true);
     setMutationError(null);

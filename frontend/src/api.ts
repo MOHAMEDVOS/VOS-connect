@@ -175,7 +175,6 @@ export const api = {
     request<{ id: string }>(`/lead-statuses/${id}`, { method: "DELETE" }),
 };
 
-export type LeadStatus = string;
 
 /** `description` tells the AI when to pick this status. */
 export type CustomStatus = { id: string; name: string; color: string; description: string | null; label?: string };
@@ -197,6 +196,8 @@ export interface User {
 
 export interface PublicConfig {
   google_client_id: string;
+  status_colors: string[];
+  intent_labels: Record<string, string>;
 }
 
 /** Inclusive YYYY-MM-DD bounds; empty means no limit. */
@@ -277,10 +278,11 @@ export interface PurchaseNumber {
   forward_sms?: boolean;
 }
 
-/** `truncated`: the sheet holds only the first rows; the filters matched more. */
+/** `truncated`: the sheet holds only the first `row_limit` rows; the filters matched more. */
 export interface SheetExport {
   url: string;
   truncated: boolean;
+  row_limit: number;
 }
 
 export type SettingSource = "owner" | "server" | null;
@@ -321,7 +323,7 @@ export interface Recording extends TranscriptFields {
   was_answered: boolean | null;
   lead_id: string;
   phone_e164: string;
-  lead_status: LeadStatus;
+  lead_status: string;
   campaign_id: string;
   campaign_name: string;
   audio_url?: string;
@@ -350,13 +352,11 @@ export interface Lead {
   phone_e164: string;
   first_contact_at: string;
   last_contact_at: string;
-  status: LeadStatus;
+  status: string;
   contact_count: number;
   call_count: number;
   sms_count: number;
 }
-
-export type Intent = "interested" | "not_interested" | "wrong_number" | "callback_requested" | "unclear";
 
 /** One spoken word; start and end are seconds into the recording. */
 export interface TranscriptWord {
@@ -370,7 +370,7 @@ export interface TranscriptWord {
 export interface TranscriptInfo {
   status: "processing" | "completed" | "failed";
   summary: string | null;
-  intent: Intent | null;
+  intent: string | null;
   error: string | null;
   transcript?: string | null;
   words?: TranscriptWord[] | null;
@@ -380,7 +380,7 @@ export interface TranscriptInfo {
 export interface TranscriptFields {
   transcript_status: TranscriptInfo["status"] | null;
   summary: string | null;
-  intent: Intent | null;
+  intent: string | null;
   /** The homeowner's name as the AI heard it on the call; shown instead of the phone number. */
   caller_name?: string | null;
 }

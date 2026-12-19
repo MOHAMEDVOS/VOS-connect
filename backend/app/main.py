@@ -9,7 +9,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import (
-    assert_app_db_password_set, assert_jwt_secret_configured, assert_owner_email_configured, get_settings,
+    assert_app_db_password_set, assert_jwt_secret_configured, assert_owner_email_configured,
+    assert_webhook_signatures_enabled, get_settings,
 )
 from app.db import assert_isolation_enforced, close_pool, init_pool
 from app.routers import (
@@ -18,6 +19,7 @@ from app.routers import (
 from app.services.google_sheets import SheetsNotConfigured
 from app.services.platform_config import load_overrides
 from app.services.responses import fail, ok
+from app.services.route_paths import API_PREFIX, WEBHOOK_PREFIX
 from app.services.signatures import BadSignature
 from app.services.twilio_client import TwilioError, TwilioNotConfigured
 
@@ -31,6 +33,7 @@ async def lifespan(app: FastAPI):
     assert_jwt_secret_configured()
     assert_owner_email_configured()
     assert_app_db_password_set()
+    assert_webhook_signatures_enabled()
     await init_pool()
     await assert_isolation_enforced()
     await load_overrides()
@@ -101,13 +104,14 @@ async def health():
 
 # the Vite build is served from this service: one origin, no CORS
 _STATIC = Path(__file__).resolve().parent.parent / "static"
+_API_PATHS = tuple(prefix.lstrip("/") + "/" for prefix in (API_PREFIX, WEBHOOK_PREFIX))   # kept out of the SPA fallback
 
 if _STATIC.is_dir():
     app.mount("/assets", StaticFiles(directory=_STATIC / "assets"), name="assets")
 
     @app.get("/{full_path:path}", include_in_schema=False)
     async def spa(full_path: str):
-        if full_path.startswith(("api/", "webhooks/")):
+        if full_path.startswith(_API_PATHS):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
         # resolve before serving: full_path is attacker-controlled ("../" traversal)
         candidate = (_STATIC / full_path).resolve()

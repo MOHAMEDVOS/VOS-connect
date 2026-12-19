@@ -14,7 +14,8 @@ from fastapi import BackgroundTasks
 
 from app.config import get_settings
 from app.db import tenant_tx
-from app.models.statuses import BUILTIN_STATUSES, INTERESTED, NEEDS_FOLLOW_UP, NEEDS_REVIEW, NEW, NOT_INTERESTED
+from app.models.intents import INTENTS, STATUS_FOR_INTENT
+from app.models.statuses import BUILTIN_STATUSES, NEEDS_REVIEW, NEW
 from app.services import recording_store
 from app.services.lead_status import lock_lead, write_status
 
@@ -24,16 +25,10 @@ _ASSEMBLYAI = "https://api.assemblyai.com/v2"
 _GROQ = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODEL = "openai/gpt-oss-120b"   # llama-3.3-70b-versatile is not on the free tier
 
-INTENTS = ("interested", "not_interested", "wrong_number", "callback_requested", "unclear")
-NO_SPEECH = "Call Quality: dead call, no speech was detected in this recording."
+LEAD_SOURCE_LABEL = "Lead Source"      # the prompt forbids this line; the code adds it from the campaign
+CALL_QUALITY_LABEL = "Call Quality"    # the model writes this line for unusable calls
+NO_SPEECH = f"{CALL_QUALITY_LABEL}: dead call, no speech was detected in this recording."
 AI_NOTE = "Set by AI after call transcript"   # marks the status event as the AI's
-STATUS_FOR_INTENT = {
-    "interested": INTERESTED,
-    "not_interested": NOT_INTERESTED,
-    "callback_requested": NEEDS_FOLLOW_UP,
-    "unclear": NEEDS_REVIEW,
-    "wrong_number": NEEDS_REVIEW,
-}
 
 _POLL_SECONDS = 3
 _MAX_WAIT_SECONDS = 15 * 60
@@ -64,9 +59,9 @@ _PROMPT_HEAD = (
     "'Appointment Status: set or not, and why'; "
     "'Next Action: who follows up and when'. "
     "Only write a line the caller actually covered; leave out the rest, never guess. "
-    "Do not write a lead source line. "
+    f"Do not write a {LEAD_SOURCE_LABEL} line. "
     "If the call was not usable (dead call, silence, voicemail or machine, hang-up, wrong number, bad audio, "
-    "or too little said to learn anything), start the summary with a line 'Call Quality: ' that says which "
+    f"or too little said to learn anything), start the summary with a line '{CALL_QUALITY_LABEL}: ' that says which "
     "one in plain words, then add only the sections that still apply. Set intent to unclear unless it is a wrong number. "
 )
 _FOLLOWS_INTENT = ", ".join(f"{intent} -> {status}" for intent, status in STATUS_FOR_INTENT.items())
@@ -301,7 +296,7 @@ async def _with_lead_source(tenant_id: UUID, contact_id: UUID, summary: str) -> 
         return summary
     extra = ", ".join(x for x in (f"list: {row['list_name']}" if row["list_name"] else "",
                                   f"mailed {row['mailed_at']}" if row["mailed_at"] else "") if x)
-    return f"Lead Source: Direct Mail - {row['name']}" + (f" ({extra})" if extra else "") + "\n" + summary
+    return f"{LEAD_SOURCE_LABEL}: Direct Mail - {row['name']}" + (f" ({extra})" if extra else "") + "\n" + summary
 
 
 async def run_transcription(tenant_id: UUID, contact_id: UUID, recording_url: str) -> None:

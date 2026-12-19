@@ -1,6 +1,8 @@
 from typing import Any
 from uuid import UUID
 
+from app.services.route_paths import RECORDING_AUDIO_ROUTE, RECORDINGS_PREFIX
+
 
 def ok(data: Any = None) -> dict:
     return {"success": True, "data": data}
@@ -13,7 +15,7 @@ def fail(error: str) -> dict:
 def with_audio_url(row: dict) -> dict:
     """Swaps the carrier's recording_url for audio_url (our proxy); the carrier URL never leaves the server."""
     url = row.pop("recording_url")
-    return row | ({"audio_url": f"/api/recordings/{row['id']}/audio"} if url else {})
+    return row | ({"audio_url": RECORDINGS_PREFIX + RECORDING_AUDIO_ROUTE.format(contact_id=row["id"])} if url else {})
 
 
 def deleted_and_skipped(requested: list[UUID], deleted_rows) -> dict:

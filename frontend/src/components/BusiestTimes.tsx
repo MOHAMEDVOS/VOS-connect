@@ -1,5 +1,5 @@
 import type { Busiest } from "../api";
-import { Card } from "./ui/Card";
+import { CARD_SURFACE } from "./ui/Card";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
@@ -69,7 +69,7 @@ export default function BusiestTimes({ data }: { data: Busiest }) {
   }));
 
   return (
-    <Card className="p-5" lift={false}>
+    <div className={`${CARD_SURFACE} p-5`}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex gap-10">
           <Peak label="Busiest hour" value={hourLabel(hour.hour)} />
@@ -92,6 +92,6 @@ export default function BusiestTimes({ data }: { data: Busiest }) {
           <BarChart bars={hourBars} ariaLabel={`Contacts by hour. Busiest: ${hourLabel(hour.hour)}`} />
         </div>
       </div>
-    </Card>
+    </div>
   );
 }

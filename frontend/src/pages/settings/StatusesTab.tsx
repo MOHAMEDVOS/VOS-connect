@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, errorMessage } from "../../api";
 import { useConfirm } from "../../hooks/useConfirm";
 import { useLoad } from "../../hooks/useLoad";
+import { usePublicConfig } from "../../hooks/usePublicConfig";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Card } from "../../components/ui/Card";
 import { Empty } from "../../components/ui/Empty";
@@ -10,7 +11,6 @@ import { Spinner } from "../../components/ui/Spinner";
 import { Td, Th } from "../../components/ui/Table";
 import { ADMIN_ONLY } from "./shared";
 import { BTN, INPUT } from "../../components/ui/styles";
-import { STATUS_COLORS } from "../../lib/statusStyle";
 import ColorSwatches from "../../components/ui/ColorSwatches";
 import BuiltinStatuses from "./BuiltinStatuses";
 
@@ -20,9 +20,12 @@ export default function StatusesTab({ canEdit }: { canEdit: boolean }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const [color, setColor] = useState<string>(STATUS_COLORS[0]);
+  const [picked, setPicked] = useState<string | null>(null);
   const { confirm, dialogProps } = useConfirm();
 
+  const config = usePublicConfig();
+  const palette = config?.status_colors ?? [];
+  const color = picked ?? palette[0] ?? "";
   const { data: rows, error: loadError, reload: load } = useLoad(() => api.leadStatuses(), []);
   const message = loadError || error;
 
@@ -99,7 +102,7 @@ export default function StatusesTab({ canEdit }: { canEdit: boolean }) {
           </label>
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">Color</span>
-            <div className="py-2"><ColorSwatches value={color} onChange={setColor} /></div>
+            <div className="py-2"><ColorSwatches colors={palette} value={color} onChange={setPicked} /></div>
           </div>
           <button type="submit" disabled={busy} className={BTN}>
             {busy ? "Adding…" : "Add status"}

@@ -1,20 +1,22 @@
-import type { LeadStatus } from "../../api";
-import type { Statuses } from "../../hooks/useStatuses";
-import { statusColor, statusLabel, statusTint } from "../../lib/statusStyle";
-import Select, { type SelectOption } from "./Select";
+import type { Statuses } from "../hooks/useStatuses";
+import { statusColor, statusLabel } from "../lib/statusStyle";
+import { statusTint } from "../lib/tint";
+import Select, { type SelectOption } from "./ui/Select";
 
+/** Lead-status dropdown, each status in its own colour. `allLabel` adds a first "show everything" option with value "". */
 export default function StatusPicker({
   value,
   statuses,
   allLabel,
+  ariaLabel,
   onChange,
   className,
 }: {
-  value: LeadStatus;
+  value: string;
   statuses: Statuses;
-  /** Adds a first "show everything" option with value "". */
   allLabel?: string;
-  onChange: (s: LeadStatus) => void;
+  ariaLabel: string;
+  onChange: (s: string) => void;
   className?: string;
 }) {
   const color = statusColor(value, statuses.custom);
@@ -32,7 +34,7 @@ export default function StatusPicker({
       options={items}
       onChange={onChange}
       className={className}
-      ariaLabel={allLabel ? "Filter by status" : "Lead status"}
+      ariaLabel={ariaLabel}
       style={{ ...statusTint(color), fontWeight: 600 }}
     />
   );

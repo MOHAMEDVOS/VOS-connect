@@ -1,9 +1,15 @@
-import { STATUS_COLORS } from "../../lib/statusStyle";
-
-export default function ColorSwatches({ value, onChange }: { value: string; onChange: (color: string) => void }) {
+export default function ColorSwatches({
+  colors,
+  value,
+  onChange,
+}: {
+  colors: readonly string[];
+  value: string;
+  onChange: (color: string) => void;
+}) {
   return (
     <span className="flex items-center gap-1.5">
-      {STATUS_COLORS.map((c) => (
+      {colors.map((c) => (
         <button
           key={c}
           type="button"

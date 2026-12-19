@@ -2,9 +2,11 @@
 export default function SheetsExportButton({
   onClick,
   exporting,
+  label,
 }: {
   onClick: () => void;
   exporting: boolean;
+  label: string;
 }) {
   return (
     <button
@@ -17,7 +19,7 @@ export default function SheetsExportButton({
         <path d="M14 2l5 5h-4a1 1 0 0 1-1-1V2z" fill="#a8d5b5" />
         <path d="M8 11h8v7H8zM8 14.5h8M12 11v7" fill="none" stroke="#188038" strokeWidth="1.4" />
       </svg>
-      {exporting ? "Exporting…" : "Export to Google Sheets"}
+      {exporting ? "Exporting…" : label}
     </button>
   );
 }

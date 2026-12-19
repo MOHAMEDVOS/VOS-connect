@@ -1,12 +1,11 @@
 import { Link } from "react-router-dom";
 import { api, type Recording } from "../api";
 import { useLoad } from "../hooks/useLoad";
-import { INTENT_LABEL } from "../lib/transcript";
 import { ErrorNote } from "./ui/Notes";
-import { Pill } from "./ui/Pill";
 import { Spinner } from "./ui/Spinner";
 import { SMALL_LABEL } from "./ui/styles";
 import DetailColumns from "./DetailColumns";
+import IntentPill from "./IntentPill";
 import SummaryText from "./SummaryText";
 import TextThread from "./TextThread";
 
@@ -24,7 +23,7 @@ export default function TextDetail({ call }: { call: Recording }) {
           <span className={SMALL_LABEL}>Summary</span>
           {reviewed?.summary ? (
             <>
-              {reviewed.intent && <span className="self-start"><Pill>{INTENT_LABEL[reviewed.intent]}</Pill></span>}
+              {reviewed.intent && <span className="self-start"><IntentPill intent={reviewed.intent} /></span>}
               <SummaryText text={reviewed.summary} />
             </>
           ) : (

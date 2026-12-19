@@ -3,10 +3,16 @@
 import logging
 from uuid import UUID
 
+import httpx
+
 from app.db import tenant_tx
 from app.services import twilio_client
 
 log = logging.getLogger(__name__)
+
+
+class RecordingUnavailable(Exception):
+    """Twilio could not be reached for this recording."""
 
 
 async def recording_url(conn, contact_id: UUID) -> str | None:
@@ -15,12 +21,15 @@ async def recording_url(conn, contact_id: UUID) -> str | None:
 
 
 async def load_audio(tenant_id: UUID, contact_id: UUID, recording_url: str) -> bytes | None:
-    """The stored copy, or fetched from Twilio once and kept. None when Twilio refuses; network errors propagate."""
+    """The stored copy, or fetched from Twilio once and kept. None when Twilio refuses; RecordingUnavailable when unreachable."""
     async with tenant_tx(tenant_id) as conn:
         audio = await conn.fetchval("SELECT audio FROM call_audio WHERE contact_id = $1", contact_id)
     if audio is not None:
         return audio
-    resp = await twilio_client.fetch_recording(recording_url)
+    try:
+        resp = await twilio_client.fetch_recording(recording_url)
+    except httpx.HTTPError as exc:
+        raise RecordingUnavailable(type(exc).__name__) from exc
     if resp.status_code >= 300:
         return None
     async with tenant_tx(tenant_id) as conn:

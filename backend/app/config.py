@@ -5,6 +5,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PLACEHOLDER_JWT_SECRET = "change-me-in-production"
+_PLACEHOLDER_VALUES = {"change-me", _PLACEHOLDER_JWT_SECRET}   # .env.example ships "change-me"
 _DEV_DB_PASSWORD = "resva_local_dev"   # committed in this file, so public
 
 
@@ -76,11 +77,21 @@ def get_settings() -> Settings:
 
 def assert_app_db_password_set() -> None:
     """On Railway, refuse the public dev password: anyone who reads this repo could log in with it."""
-    if os.environ.get("RAILWAY_ENVIRONMENT") and get_settings().app_db_password == _DEV_DB_PASSWORD:
+    if _on_railway() and get_settings().app_db_password in {_DEV_DB_PASSWORD, *_PLACEHOLDER_VALUES}:
         raise RuntimeError(
-            "Refusing to start: APP_DB_PASSWORD is unset, so the database role uses the "
-            "public dev password. Set APP_DB_PASSWORD on Railway (openssl rand -hex 24)."
+            "Refusing to start: APP_DB_PASSWORD is unset or a placeholder, so the database role uses "
+            "a public password. Set APP_DB_PASSWORD on Railway (openssl rand -hex 24)."
         )
+
+
+def assert_webhook_signatures_enabled() -> None:
+    """On Railway, refuse to run with signature checks off: every Twilio webhook would be accepted unverified."""
+    if _on_railway() and not get_settings().verify_webhook_signatures:
+        raise RuntimeError("Refusing to start: VERIFY_WEBHOOK_SIGNATURES is false on Railway. Set it to true.")
+
+
+def _on_railway() -> bool:
+    return bool(os.environ.get("RAILWAY_ENVIRONMENT"))
 
 
 def assert_owner_email_configured() -> None:
@@ -91,7 +102,7 @@ def assert_owner_email_configured() -> None:
 
 def assert_jwt_secret_configured() -> None:
     """Refuse to start if JWT_SECRET was never overridden -- otherwise this fails silently."""
-    if get_settings().jwt_secret == _PLACEHOLDER_JWT_SECRET:
+    if get_settings().jwt_secret in _PLACEHOLDER_VALUES:
         raise RuntimeError(
             "Refusing to start: JWT_SECRET is unset, so tokens would be signed "
             "with the placeholder value committed in app/config.py. Set a real "

@@ -353,7 +353,7 @@ check("a removed member's existing token is refused", r.status_code == 401, r.st
 from app.routers import leads as leads_router
 _shared = {}
 _real_sheet = leads_router.create_formatted_sheet
-leads_router.create_formatted_sheet = lambda name, cols, rows, me, team: _shared.update(me=me, team=set(team)) or "https://x"
+leads_router.create_formatted_sheet = lambda name, cols, rows, me, team, **kw: _shared.update(me=me, team=set(team)) or "https://x"
 r = client.get("/api/leads/export", headers=hdr_owner)
 leads_router.create_formatted_sheet = _real_sheet
 check("an export goes to the exporter", _shared.get("me") == "owner@resvatest.com", _shared)
@@ -1392,6 +1392,39 @@ finally:
     if _old_env is None: os.environ.pop("RAILWAY_ENVIRONMENT", None)
     else: os.environ["RAILWAY_ENVIRONMENT"] = _old_env
 check("local runs with the default password still start", _cfg.assert_app_db_password_set() is None)
+
+print("\nThe startup guards refuse example secrets and disabled webhook signatures on Railway")
+_old_env = os.environ.get("RAILWAY_ENVIRONMENT")
+_old_jwt, _old_verify = cfg.jwt_secret, cfg.verify_webhook_signatures
+os.environ["RAILWAY_ENVIRONMENT"] = "production"
+try:
+    cfg.jwt_secret = "change-me"   # the value .env.example ships
+    try:
+        _cfg.assert_jwt_secret_configured()
+        check("the example JWT secret is refused", False)
+    except RuntimeError:
+        check("the example JWT secret is refused", True)
+    cfg.verify_webhook_signatures = False
+    try:
+        _cfg.assert_webhook_signatures_enabled()
+        check("webhook signature checks cannot be off on Railway", False)
+    except RuntimeError:
+        check("webhook signature checks cannot be off on Railway", True)
+    cfg.verify_webhook_signatures = True
+    check("webhook signature checks may stay on", _cfg.assert_webhook_signatures_enabled() is None)
+finally:
+    cfg.jwt_secret, cfg.verify_webhook_signatures = _old_jwt, _old_verify
+    if _old_env is None: os.environ.pop("RAILWAY_ENVIRONMENT", None)
+    else: os.environ["RAILWAY_ENVIRONMENT"] = _old_env
+cfg.verify_webhook_signatures = False
+check("local runs may turn webhook signature checks off", _cfg.assert_webhook_signatures_enabled() is None)
+cfg.verify_webhook_signatures = _old_verify
+
+print("\nSheet status tints are derived from the palette colour")
+from app.services import google_sheets as _sheets  # noqa: E402
+_bg, _fg = _sheets._tint("#0f9d58")
+check("the pale background keeps the palette green's hue", _bg["green"] > _bg["red"] and _bg["green"] > _bg["blue"], _bg)
+check("the text is darker than the palette colour", _fg["green"] < 0.616, _fg)
 
 print("\nTwilio credentials only go to Twilio")
 _auth_sent = []

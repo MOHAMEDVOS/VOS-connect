@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type CampaignStat, type CustomStatus } from "../api";
+import { api, type CampaignStat } from "../api";
 import { useLoad } from "../hooks/useLoad";
-import { useStatuses } from "../hooks/useStatuses";
-import { BUILTIN_STATUSES, INTERESTED, NOT_INTERESTED, statusColor, statusLabel } from "../lib/statusStyle";
+import { useStatuses, type Statuses } from "../hooks/useStatuses";
+import { INTERESTED, NOT_INTERESTED, statusColor, statusLabel } from "../lib/statusStyle";
 import BusiestTimes from "../components/BusiestTimes";
 import Select from "../components/ui/Select";
 import DateRangePicker, { ALL_TIME, rangeParams, type Range } from "../components/DateRangePicker";
@@ -28,8 +28,8 @@ function Rate({ value }: { value: number | null }) {
 }
 
 /** Mailed is left out: it would flatten the other bars. Interested and Not interested always show, even at zero. */
-function chartBars(stat: CampaignStat, custom: CustomStatus[]) {
-  const order = [...BUILTIN_STATUSES, ...custom.map((c) => c.name), ...Object.keys(stat.by_status)];
+function chartBars(stat: CampaignStat, { custom, names: listed }: Statuses) {
+  const order = [...listed, ...Object.keys(stat.by_status)];
   const names = [...new Set(order)].filter(
     (n) => (stat.by_status[n] ?? 0) > 0 || n === INTERESTED || n === NOT_INTERESTED
   );
@@ -43,8 +43,8 @@ function chartBars(stat: CampaignStat, custom: CustomStatus[]) {
   ];
 }
 
-function MiniFunnelChart({ stat, custom }: { stat: CampaignStat; custom: CustomStatus[] }) {
-  const bars = chartBars(stat, custom);
+function MiniFunnelChart({ stat, statuses }: { stat: CampaignStat; statuses: Statuses }) {
+  const bars = chartBars(stat, statuses);
   const max = Math.max(...bars.map((b) => b.value), 1);
 
   return (
@@ -99,7 +99,7 @@ export default function Campaigns() {
     [range.from, range.to]
   );
   const [summary, rows, busiest] = data ?? [null, null, null];
-  const { custom: customStatuses } = useStatuses();
+  const statuses = useStatuses();
 
   const activeId = rows?.some((c) => c.id === selectedId) ? selectedId : rows?.[0]?.id ?? "";
   const selected = rows?.find((c) => c.id === activeId);
@@ -201,7 +201,7 @@ export default function Campaigns() {
             </label>
 
             <div className="mt-5">
-              {selected && <MiniFunnelChart stat={selected} custom={customStatuses} />}
+              {selected && <MiniFunnelChart stat={selected} statuses={statuses} />}
             </div>
           </Card>
         )}

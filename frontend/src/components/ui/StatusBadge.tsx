@@ -1,8 +1,9 @@
 import { motion } from "framer-motion";
-import type { CustomStatus, LeadStatus } from "../../api";
-import { statusColor, statusLabel, statusTint } from "../../lib/statusStyle";
+import type { CustomStatus } from "../../api";
+import { statusTint } from "../../lib/tint";
+import { statusColor, statusLabel } from "../../lib/statusStyle";
 
-export function StatusBadge({ status, custom }: { status: LeadStatus; custom?: CustomStatus[] }) {
+export function StatusBadge({ status, custom }: { status: string; custom?: CustomStatus[] }) {
   const c = statusColor(status, custom);
   return (
     <motion.span

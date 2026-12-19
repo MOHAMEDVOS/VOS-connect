@@ -19,9 +19,8 @@ export function useSheetExport(exportSheet: () => Promise<SheetExport>, setError
     }
   }
 
-  // Row cap: EXPORT_ROW_LIMIT in backend/app/services/google_sheets.py.
   const message = done?.truncated
-    ? "Sheet exported with the first 5,000 rows only. Narrow the filters to export the rest."
+    ? `Sheet exported with the first ${done.row_limit.toLocaleString()} rows only. Narrow the filters to export the rest.`
     : "Sheet has been exported.";
   return { exporting, url: done?.url ?? null, message, run };
 }

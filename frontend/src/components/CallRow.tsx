@@ -1,15 +1,15 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, Download } from "lucide-react";
-import { fetchBlob, type LeadStatus, type Recording, type TranscriptInfo } from "../api";
+import { fetchBlob, type Recording, type TranscriptInfo } from "../api";
 import type { Statuses } from "../hooks/useStatuses";
 import { useTranscriptState, type TranscriptState } from "../hooks/useTranscriptState";
 import { fmtDuration, fmtPhone, fmtWhen } from "../lib/format";
-import { INTENT_LABEL, transcriptOf, transcriptStatusLine } from "../lib/transcript";
-import { Pill } from "./ui/Pill";
+import { isFailed, transcriptOf, transcriptStatusLine } from "../lib/transcript";
+import IntentPill from "./IntentPill";
 import { SMALL_LABEL } from "./ui/styles";
 import { Th } from "./ui/Table";
-import StatusPicker from "./ui/StatusPicker";
+import StatusPicker from "./StatusPicker";
 import RingPlayer from "./RingPlayer";
 import TranscribeButton from "./TranscribeButton";
 import DetailColumns from "./DetailColumns";
@@ -85,13 +85,13 @@ function SummaryCell({ info }: { info: TranscriptInfo | null }): ReactNode {
   if (info?.status === "completed") {
     return (
       <div className="flex min-w-0 items-center gap-2">
-        {info.intent && <Pill className="shrink-0">{INTENT_LABEL[info.intent]}</Pill>}
+        {info.intent && <IntentPill intent={info.intent} className="shrink-0" />}
         <span className="min-w-0 truncate text-t-secondary" title={info.summary ?? undefined}>{info.summary}</span>
       </div>
     );
   }
   const line = transcriptStatusLine(info);
-  if (info?.status === "failed") return <span className="block truncate text-[var(--semantic-error)]" title={line ?? undefined}>{line}</span>;
+  if (isFailed(info)) return <span className="block truncate text-[var(--semantic-error)]" title={line ?? undefined}>{line}</span>;
   if (line) return <span className="text-t-secondary">{line}</span>;
   return <span className="text-t-secondary">—</span>;
 }
@@ -143,7 +143,7 @@ interface CallRowProps {
   canTranscribe: boolean;
   selected: boolean;
   onToggle: () => void;
-  onStatus: (status: LeadStatus) => void;
+  onStatus: (status: string) => void;
 }
 
 /** One call as a table row. Clicking anywhere on the row opens or closes the detail below; the checkbox selects it. */
@@ -189,7 +189,7 @@ export default function CallRow({ call, statuses, canTranscribe, selected, onTog
         <td className={`${TD} whitespace-nowrap tabular text-t-secondary`}>{outcome(call)}</td>
         <td className={TD}>
           <div onClick={stop}>
-            <StatusPicker value={call.lead_status} statuses={statuses} onChange={onStatus} className="w-full" />
+            <StatusPicker value={call.lead_status} statuses={statuses} ariaLabel="Lead status" onChange={onStatus} className="w-full" />
           </div>
         </td>
         <td className={`${TD} whitespace-nowrap`}>

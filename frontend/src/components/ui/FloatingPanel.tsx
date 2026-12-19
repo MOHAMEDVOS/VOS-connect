@@ -65,7 +65,6 @@ export function FloatingPanel({
     };
   }, [open, place, onClose, anchor]);
 
-  // Focus the search box, else the panel, so keys work at once.
   const placed = Boolean(style);
   useEffect(() => {
     if (!open || !placed) return;

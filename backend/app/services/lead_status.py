@@ -4,13 +4,21 @@ from uuid import UUID
 
 import asyncpg
 
-from app.models.statuses import BUILTIN_STATUSES
+from app.models.statuses import BUILTIN_DEFAULTS, BUILTIN_STATUSES
 
 
 def builtin_status(name: str) -> str | None:
     """The built-in status this name means, ignoring case, or None for a custom status."""
     lowered = name.strip().lower()
     return lowered if lowered in BUILTIN_STATUSES else None
+
+
+async def status_colors(conn: asyncpg.Connection) -> dict[str, str]:
+    """Every status colour this tenant sees, keyed by lowercase name: built-ins with their edits, then custom ones."""
+    edited = {r["key"]: r["color"] for r in await conn.fetch("SELECT key, color FROM builtin_status_overrides")}
+    colors = {key: edited.get(key, color) for key, (color, _hint) in BUILTIN_DEFAULTS.items()}
+    colors.update({r["name"].lower(): r["color"] for r in await conn.fetch("SELECT name::text AS name, color FROM lead_statuses")})
+    return colors
 
 
 async def lock_lead(conn: asyncpg.Connection, lead_id: UUID | None) -> asyncpg.Record | None:

@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes } from "react";
-import { statusTint } from "../../lib/statusStyle";
+import { statusTint } from "../../lib/tint";
 
 /** Status-coloured pill. The label carries the meaning, never colour alone. */
 export default function ColorChip({

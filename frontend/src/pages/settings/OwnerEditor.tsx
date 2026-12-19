@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { errorMessage, type Integrations } from "../../api";
-import { BTN } from "../../components/ui/styles";
+import { BTN, INPUT } from "../../components/ui/styles";
 
 /** Runs one owner save or reset: tracks busy, error and the "Settings Updated" flash, and hands the fresh settings up. */
 export function useOwnerSave(onDone: (fresh: Integrations) => void) {
@@ -56,4 +56,4 @@ export function SaveRow({ saved, busy, canSave, canClear, onClear, children = "S
   );
 }
 
-export const FIELD = "rounded-lg border border-b-subtle bg-[var(--surface-soft)] px-3 py-2 text-sm outline-none focus:shadow-[0_0_0_2px_var(--b-focus)]";
+export const FIELD = `${INPUT} bg-[var(--surface-soft)]`;

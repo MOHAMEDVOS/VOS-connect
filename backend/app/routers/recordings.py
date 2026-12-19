@@ -4,7 +4,6 @@ import logging
 from datetime import date
 from uuid import UUID
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from app.db import fetch_page, tenant_tx
@@ -13,11 +12,12 @@ from app.services import recording_store
 from app.services.auth_dep import CurrentUser, current_user, require_admin
 from app.services.filters import Where, check_date_range
 from app.services.responses import deleted_and_skipped, ok, with_audio_url
+from app.services.route_paths import RECORDING_AUDIO_ROUTE, RECORDINGS_PREFIX
 
 log = logging.getLogger(__name__)
 
 
-router = APIRouter(prefix="/api/recordings", tags=["recordings"])
+router = APIRouter(prefix=RECORDINGS_PREFIX, tags=["recordings"])
 
 
 class RecordingFilters:
@@ -74,7 +74,7 @@ async def list_recordings(
     return ok(out)
 
 
-@router.get("/{contact_id}/audio")
+@router.get(RECORDING_AUDIO_ROUTE)
 async def stream_audio(contact_id: UUID, user: CurrentUser = Depends(current_user)):
     """Serve the stored or freshly fetched recording; the tenant check stops guessed ids."""
     async with tenant_tx(user.tenant_id) as conn:
@@ -84,7 +84,7 @@ async def stream_audio(contact_id: UUID, user: CurrentUser = Depends(current_use
 
     try:
         audio = await recording_store.load_audio(user.tenant_id, contact_id, url)
-    except httpx.HTTPError as exc:
+    except recording_store.RecordingUnavailable as exc:
         log.error("recording fetch failed for %s: %s", contact_id, exc)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not load recording") from exc
 
