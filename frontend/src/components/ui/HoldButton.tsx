@@ -29,7 +29,7 @@ export function HoldButton({ label, onConfirm }: { label: string; onConfirm: () 
       onKeyDown={(e) => (e.key === " " || e.key === "Enter") && !e.repeat && start()}
       onKeyUp={cancel}
       onBlur={cancel}
-      className="relative inline-flex cursor-pointer select-none touch-none items-center justify-center overflow-hidden rounded-md border border-[var(--semantic-error)] px-3 py-1.5 text-[10px] font-medium leading-none text-[var(--semantic-error)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--b-focus)]"
+      className="relative inline-flex cursor-pointer select-none touch-none items-center justify-center overflow-hidden rounded-md border border-[var(--semantic-error)] min-w-[10rem] px-4 py-2.5 text-[13px] font-medium leading-none text-[var(--semantic-error)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--b-focus)]"
     >
       <span
         aria-hidden

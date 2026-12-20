@@ -29,10 +29,10 @@ export function ConfirmDialog({ open, message, holdLabel, onConfirm, onCancel }:
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.15 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-md bg-surface-card p-5 shadow-card"
+            className="w-full max-w-md rounded-md bg-surface-card p-6 shadow-card"
           >
-            <p className="whitespace-pre-line text-[14px] text-t-primary">{message}</p>
-            <div className="mt-5 flex justify-end gap-2">
+            <p className="whitespace-pre-line text-[15px] leading-relaxed text-t-primary">{message}</p>
+            <div className="mt-6 flex justify-end gap-3">
               <Button variant="ghost" onClick={onCancel}>Cancel</Button>
               {holdLabel ? (
                 <HoldButton label={holdLabel} onConfirm={onConfirm} />

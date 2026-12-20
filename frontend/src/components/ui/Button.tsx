@@ -19,8 +19,8 @@ export function Button({
       transition={{ type: "spring", stiffness: 500, damping: 22 }}
       disabled={disabled}
       className={[
-        "inline-flex items-center justify-center gap-1.5 font-medium rounded-md px-3 py-1.5 leading-none",
-        "text-[10px] transition-all duration-150 cursor-pointer select-none",
+        "inline-flex items-center justify-center gap-1.5 font-medium rounded-md px-4 py-2.5 leading-none",
+        "text-[13px] transition-all duration-150 cursor-pointer select-none",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--b-focus)] focus-visible:ring-offset-2",
         "focus-visible:ring-offset-[var(--surface-page)]",
         "disabled:opacity-40 disabled:pointer-events-none",
