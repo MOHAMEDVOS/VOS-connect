@@ -22,13 +22,16 @@ export default function NumbersTab({ canEdit }: { canEdit: boolean }) {
   const [draft, setDraft] = useState("");
   const [toggling, setToggling] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [showReleased, setShowReleased] = useState(false);
   const { confirm, dialogProps } = useConfirm();
 
   const { data, error: loadError, reload: load } = useLoad(
     () => Promise.all([api.numbers(), api.campaignStats()]),
     []
   );
-  const [rows, campaigns] = data ?? [null, []];
+  const [allRows, campaigns] = data ?? [null, []];
+  const rows = allRows && (showReleased ? allRows : allRows.filter((n) => n.is_active));
+  const releasedCount = allRows ? allRows.length - allRows.filter((n) => n.is_active).length : 0;
   const error = loadError || mutationError;
 
   async function saveDestination(e: FormEvent, id: string) {
@@ -63,7 +66,8 @@ export default function NumbersTab({ canEdit }: { canEdit: boolean }) {
     if (
       !(await confirm(
         `Release ${fmtPhone(n.phone_e164)}?\n\nTwilio stops billing for it and it ` +
-          `stops collecting leads. Past leads keep their history.`
+          `stops collecting leads. Past leads keep their history.`,
+        "Hold to release"
       ))
     )
       return;
@@ -87,11 +91,18 @@ export default function NumbersTab({ canEdit }: { canEdit: boolean }) {
           Numbers printed on your mail. Each one belongs to a campaign.
           {!canEdit && ` ${ADMIN_ONLY}`}
         </p>
-        {canEdit && (
-          <button onClick={() => setWizard(true)} className={BTN}>
-            Add a number
-          </button>
-        )}
+        <div className="flex items-center gap-4">
+          {releasedCount > 0 && (
+            <button onClick={() => setShowReleased((v) => !v)} className="text-sm text-t-muted hover:text-t-primary">
+              {showReleased ? "Hide" : "Show"} released ({releasedCount})
+            </button>
+          )}
+          {canEdit && (
+            <button onClick={() => setWizard(true)} className={BTN}>
+              Add a number
+            </button>
+          )}
+        </div>
       </div>
 
       <Card className="overflow-hidden">

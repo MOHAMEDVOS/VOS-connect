@@ -1,15 +1,17 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { createPortal } from "react-dom";
 import { Button } from "./Button";
+import { HoldButton } from "./HoldButton";
 
 interface Props {
   open: boolean;
   message: string;
+  holdLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
-export function ConfirmDialog({ open, message, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, message, holdLabel, onConfirm, onCancel }: Props) {
   // Portal: an overlay inside the animated page wrapper gets cropped.
   return createPortal(
     <AnimatePresence>
@@ -32,7 +34,11 @@ export function ConfirmDialog({ open, message, onConfirm, onCancel }: Props) {
             <p className="whitespace-pre-line text-[14px] text-t-primary">{message}</p>
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="ghost" onClick={onCancel}>Cancel</Button>
-              <Button variant="danger" onClick={onConfirm}>Confirm</Button>
+              {holdLabel ? (
+                <HoldButton label={holdLabel} onConfirm={onConfirm} />
+              ) : (
+                <Button variant="danger" onClick={onConfirm}>Confirm</Button>
+              )}
             </div>
           </motion.div>
         </motion.div>
